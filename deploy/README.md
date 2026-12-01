@@ -32,8 +32,7 @@ which launches the server. Placeholders to replace before `serverctl apply`:
 
 | Key | Placeholder |
 | --- | --- |
-| `INCEPTION_API_KEY` | `REPLACE_ME_INCEPTION_API_KEY` — conductor (Mercury) |
-| `OPENROUTER_API_KEY` | `REPLACE_ME_OPENROUTER_API_KEY` — subagents + transcription |
+| `OPENROUTER_API_KEY` | `REPLACE_ME_OPENROUTER_API_KEY` — conductor, subagents + transcription |
 | `TAVILY_API_KEY` | `REPLACE_ME_TAVILY_API_KEY` — web search |
 | `routes[0].host` | `REPLACE_ME_ROUTE_HOST` — the public hostname, e.g. `fastcar.example.com` |
 | `FASTCAR_PUBLIC_URL` | `https://REPLACE_ME_ROUTE_HOST` — the **same** host with `https://`. Both share one placeholder so they are filled together. |
@@ -42,9 +41,10 @@ which launches the server. Placeholders to replace before `serverctl apply`:
 | `DATABASE_URL` | `postgres://fastcar:REPLACE_ME_DB_PASSWORD@db.example.com:5432/fastcar` — a Postgres **outside** the VM (see "State lives in the workspace") |
 | `vm.workspace.store` | `https://REPLACE_ME_ARTIFACT_STORE` — the artifact store (or `s3://bucket/prefix`) that keeps `/workspace` snapshots; `auth` is a serverctl secret named `art` |
 
-The conductor runs `INCEPTION_MODEL` (`mercury-3`) at `CONDUCTOR_REASONING_EFFORT`
-(`instant` | `medium` | `high`); the ⚙ settings modal changes the effort at
-runtime and keeps it in `$FASTCAR_DATA_DIR/settings.json` on the data disk.
+The conductor runs `CONDUCTOR_MODEL` (`google/gemini-3.8-flash` on OpenRouter)
+at `CONDUCTOR_REASONING_EFFORT` (`instant` | `medium` | `high`). Settings →
+Models changes the conductor's model and effort at runtime, without a
+redeploy, and keeps them in `$FASTCAR_DATA_DIR/settings.json` on the data disk.
 
 Model slugs (`MAXCODING_MODEL`, `MINIMODEL_MODEL`, `TRANSCRIBE_MODEL`) ship
 with working defaults; change them in the same block. Rotate anything later

@@ -36,9 +36,9 @@ function tempConfig(dataDir: string): Config {
     openrouterBaseUrl: `http://127.0.0.1:${MOCK_PORT}/api/v1`,
     subagentProvider: "openrouter",
     omlxBaseUrl: "http://localhost:8080/v1",
-    inceptionBaseUrl: `http://127.0.0.1:${MOCK_PORT}/v1`,
-    inceptionModel: "mercury-2.5",
-    inceptionMaxTokens: 12345,
+    conductorProvider: "openrouter",
+    conductorModel: "test/conductor",
+    mockBaseUrl: `http://127.0.0.1:${MOCK_PORT}/v1`,
     conductorReasoningEffort: "medium",
     adminToken: undefined,
     defaultOwner: null,
@@ -60,7 +60,6 @@ describe("conductor reasoning effort", () => {
   before(async () => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), "fastcar-effort-"));
     cfg = tempConfig(tmp);
-    process.env.INCEPTION_API_KEY ??= "mock-key";
     process.env.OPENROUTER_API_KEY ??= "mock-key";
     mock = await startMockOpenAI(MOCK_PORT);
   });
@@ -76,26 +75,16 @@ describe("conductor reasoning effort", () => {
     assert.equal(conductorEffortToThinkingLevel("high"), "high");
   });
 
-  it("registers the configured Mercury model as reasoning-capable", async () => {
+  it("registers the configured conductor model as reasoning-capable", async () => {
     const { conductor } = await buildModels(cfg);
-    assert.equal(conductor.provider, "inceptionlabs");
-    assert.equal(conductor.id, "mercury-2.5");
+    assert.equal(conductor.id, "test/conductor");
     assert.equal(conductor.reasoning, true);
-    assert.equal(conductor.maxTokens, 12345);
-    assert.equal(
-      (conductor.compat as { supportsReasoningEffort?: boolean } | undefined)?.supportsReasoningEffort,
-      true,
-    );
   });
 
-  it("sends Mercury's reasoning_effort and max_tokens on the wire", async () => {
+  it("sends OpenRouter's reasoning.effort on the wire", async () => {
     const { conductor } = await buildModels(cfg);
     const context = { messages: [{ role: "user" as const, content: "hi", timestamp: Date.now() }] };
-    for (const [level, expected] of [
-      ["low", "instant"],
-      ["medium", "medium"],
-      ["high", "high"],
-    ] as const) {
+    for (const level of ["low", "medium", "high"] as const) {
       const before = (await recordedRequests()).length;
       const msg = await completeSimple(conductor, context, { reasoning: level, apiKey: "mock-key" });
       assert.equal(msg.stopReason, "stop", `level ${level}: ${msg.errorMessage ?? ""}`);
@@ -103,17 +92,40 @@ describe("conductor reasoning effort", () => {
       const last = requests[requests.length - 1];
       assert.equal(requests.length, before + 1);
       assert.ok(last, "mock recorded the request");
-      assert.equal(last.model, "mercury-2.5");
-      assert.equal(last.reasoning_effort, expected, `thinking level ${level}`);
-      assert.equal(last.max_tokens, 12345);
+      assert.equal(last.model, "test/conductor");
+      assert.equal(last.reasoning_effort, level, `thinking level ${level}`);
     }
+  });
+
+  it("AppSettings pins and resets the conductor model", () => {
+    const settings = new AppSettings(cfg);
+    assert.deepEqual(settings.conductorModel(), { provider: "openrouter", slug: "test/conductor" });
+    assert.equal(settings.get().conductor.modelOverridden, false);
+
+    let res = settings.update({ conductor: { model: { provider: "omlx", slug: "qwen/qwen3-coder" } } });
+    assert.equal(res.conductor.model, "omlx/qwen/qwen3-coder");
+    assert.equal(res.conductor.modelOverridden, true);
+    assert.equal(res.conductor.defaultSlug, "test/conductor");
+    assert.deepEqual(new AppSettings(cfg).conductorModel(), { provider: "omlx", slug: "qwen/qwen3-coder" });
+
+    assert.throws(
+      () => settings.update({ conductor: { model: { provider: "inceptionlabs" as never, slug: "mercury-3" } } }),
+      /conductor model needs a provider/,
+    );
+    assert.throws(
+      () => settings.update({ conductor: { model: { provider: "openrouter", slug: "has spaces" } } }),
+      /conductor model needs a provider/,
+    );
+    // Omitting the field keeps it; null resets to the env default.
+    assert.equal(settings.update({}).conductor.modelOverridden, true);
+    res = settings.update({ conductor: { model: null } });
+    assert.equal(res.conductor.modelOverridden, false);
+    assert.equal(res.conductor.model, "openrouter/test/conductor");
   });
 
   it("AppSettings falls back to the env default and persists updates", () => {
     const settings = new AppSettings(cfg);
     assert.equal(settings.conductorReasoningEffort(), "medium");
-    assert.equal(settings.get().conductor.model, "inceptionlabs/mercury-2.5");
-    assert.equal(settings.get().conductor.maxTokens, 12345);
 
     let changes = 0;
     const onChanged = () => changes++;

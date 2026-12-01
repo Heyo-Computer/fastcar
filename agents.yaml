@@ -27,7 +27,7 @@ tools:
         description: Cc addresses.
       subject:
         type: string
-        description: Required for a new message; a reply defaults to "Re: <original>".
+        description: "Required for a new message; a reply defaults to \"Re: <original>\"."
       body:
         type: string
         description: Plain-text email body.

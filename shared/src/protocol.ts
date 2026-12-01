@@ -187,10 +187,10 @@ export interface SmtpSettingsRequest {
 }
 
 /**
- * Conductor reasoning effort (InceptionLabs Mercury `reasoning_effort`):
- * instant = lowest latency, medium = default balance, high = harder planning
- * and coding. Stored server-side; applies to every conductor turn from the
- * next one on.
+ * Conductor reasoning effort, sent as the provider's reasoning parameter for
+ * reasoning-capable models: instant = lowest latency, medium = default
+ * balance, high = harder planning and coding. Stored server-side; applies to
+ * every conductor turn from the next one on.
  */
 export type ReasoningEffort = "instant" | "medium" | "high";
 export const REASONING_EFFORTS: readonly ReasoningEffort[] = ["instant", "medium", "high"];
@@ -209,20 +209,34 @@ export interface AppSettingsResponse {
     publicUrlFromEnv: boolean;
   };
   conductor: {
-    /** Provider/model id the conductor runs on, e.g. inceptionlabs/mercury-3. */
+    /** Provider/model id the conductor runs on, e.g. openrouter/google/gemini-3.8-flash. */
     model: string;
+    /** The effective provider and slug (stored override, else the env default). */
+    provider: ConductorProvider;
+    slug: string;
+    /** True when the provider/slug come from settings.json rather than env. */
+    modelOverridden: boolean;
+    /** Env-baked provider/slug (CONDUCTOR_PROVIDER / CONDUCTOR_MODEL) — what "reset" restores. */
+    defaultProvider: ConductorProvider;
+    defaultSlug: string;
     reasoningEffort: ReasoningEffort;
     /** Effort baked in by env (CONDUCTOR_REASONING_EFFORT) — what "reset" would restore. */
     defaultReasoningEffort: ReasoningEffort;
-    /** max_tokens sent per request — the budget shared by reasoning and the answer. */
-    maxTokens: number;
   };
 }
+
+/** Providers the conductor can run on — the same pair as the subagents. */
+export type ConductorProvider = SubagentProvider;
 
 /** POST /api/settings — partial; omitted fields keep their stored value. */
 export interface AppSettingsRequest {
   conductor?: {
     reasoningEffort?: ReasoningEffort;
+    /**
+     * Pin the conductor's model. `null` clears the override and falls back to
+     * the env default; omit to leave it unchanged.
+     */
+    model?: { provider: ConductorProvider; slug: string } | null;
   };
 }
 
@@ -276,16 +290,11 @@ export interface SubagentSettingsRequest {
 // ---------------------------------------------------------------------------
 
 /**
- * Where an agent's model comes from. `inceptionlabs` exposes exactly one
- * registered model (INCEPTION_MODEL), so the builder fixes the slug there;
- * the other two accept an arbitrary slug via Pi's thin-overlay registration.
+ * Where an agent's model comes from. Both accept an arbitrary slug via Pi's
+ * thin-overlay registration.
  */
-export type AgentModelProvider = "inceptionlabs" | "openrouter" | "omlx";
-export const AGENT_MODEL_PROVIDERS: readonly AgentModelProvider[] = [
-  "inceptionlabs",
-  "openrouter",
-  "omlx",
-];
+export type AgentModelProvider = "openrouter" | "omlx";
+export const AGENT_MODEL_PROVIDERS: readonly AgentModelProvider[] = ["openrouter", "omlx"];
 
 /** Category a tool falls into, for grouping the agent builder's checklist. */
 export type ToolCategory =

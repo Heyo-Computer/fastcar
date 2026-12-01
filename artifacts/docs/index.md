@@ -3,7 +3,7 @@
 > Documentation hub for **fastcar** 🏎️ — a multi-vendor agent harness built on
 > the [Pi coding agent SDK](https://pi.dev).
 
-Fastcar runs a **conductor** agent (InceptionLabs **Mercury**) that routes work
+Fastcar runs a **conductor** agent (a fast OpenRouter model, Gemini Flash by default) that routes work
 to subagents on **OpenRouter**, with a Hermes-style dark web UI,
 Postgres-backed threads and memories, a plan → approve → act workflow, blocking
 clarifying questions, Tavily web search, and voice prompts via speech-to-text.

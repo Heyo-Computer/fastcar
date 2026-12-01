@@ -46,8 +46,8 @@ const agent: ResolvedAgent = {
   isBuiltin: true,
   supportsPlanMode: true,
   systemPrompt: null, // null = CONDUCTOR_BASE from prompts.ts
-  modelProvider: "inceptionlabs",
-  modelSlug: cfg.inceptionModel,
+  modelProvider: cfg.conductorProvider,
+  modelSlug: cfg.conductorModel,
   reasoningEffort: cfg.conductorReasoningEffort,
   effortPinned: false,
   maxTokens: null,

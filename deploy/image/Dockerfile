@@ -164,7 +164,7 @@ FROM node:22-bookworm-slim
 #   iproute2        — init.sh brings eth0 up; the kernel's ip= only assigns it
 #   openssh-server  — how `serverctl exec` / `serverctl shell` get in
 #   e2fsprogs       — the data disk arrives raw; the guest runs mkfs.ext4 itself
-#   ca-certificates — outbound TLS to InceptionLabs/OpenRouter/Tavily
+#   ca-certificates — outbound TLS to OpenRouter/Anthropic/Tavily
 #   git             — the whole point of the repos integration
 #   postgresql      — local DB, data dir on /workspace (survives cold boots)
 #   libssl3         — heyctl links OpenSSL dynamically (ureq/native-tls, see the

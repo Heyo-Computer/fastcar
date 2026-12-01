@@ -26,8 +26,8 @@ const draft = (name: string): AgentDraft => ({
   name,
   slug: `inbox-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${RUN}`.slice(0, 32),
   systemPrompt: "x",
-  modelProvider: "inceptionlabs",
-  modelSlug: "mercury-2.5",
+  modelProvider: "openrouter",
+  modelSlug: "test/conductor",
   tools: ["read"],
 });
 

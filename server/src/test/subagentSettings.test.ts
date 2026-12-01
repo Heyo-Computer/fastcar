@@ -44,9 +44,9 @@ function tempConfig(dataDir: string, overrides: Partial<Config> = {}): Config {
     openrouterBaseUrl: "",
     subagentProvider: "openrouter",
     omlxBaseUrl: "http://localhost:8080/v1",
-    inceptionBaseUrl: "",
-    inceptionModel: "mercury-2.5",
-    inceptionMaxTokens: 16384,
+    conductorProvider: "openrouter",
+    conductorModel: "test/conductor",
+    mockBaseUrl: "",
     conductorReasoningEffort: "medium",
     adminToken: undefined,
     defaultOwner: null,
@@ -258,9 +258,8 @@ describe("subagent model resolution + OMLX provider", () => {
       mock: true,
       mockPort: MOCK_PORT,
       openrouterBaseUrl: `http://127.0.0.1:${MOCK_PORT}/api/v1`,
-      inceptionBaseUrl: `http://127.0.0.1:${MOCK_PORT}/v1`,
+      mockBaseUrl: `http://127.0.0.1:${MOCK_PORT}/v1`,
     });
-    process.env.INCEPTION_API_KEY ??= "mock-key";
     process.env.OPENROUTER_API_KEY ??= "mock-key";
     process.env.OMLX_API_KEY ??= "mock-key";
     mock = await startMockOpenAI(MOCK_PORT);

@@ -10,8 +10,10 @@ import type { FastcarModels } from "../pi/runtime.js";
 export async function completePrompt(
   models: FastcarModels,
   prompt: string,
+  /** The live conductor model; defaults to the boot-time one. */
+  conductor: Model<any> = models.conductor,
 ): Promise<string> {
-  const model = models.conductor as Model<"openai-completions">;
+  const model = conductor as Model<"openai-completions">;
   const context: Context = {
     systemPrompt:
       "You are a helpful assistant. Answer the user's prompt directly and concisely.",

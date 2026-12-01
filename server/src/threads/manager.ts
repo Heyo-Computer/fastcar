@@ -28,7 +28,7 @@ import { adoptUnregisteredRepos, collectRepoStatuses, gitEvents } from "../servi
 import { mcpEvents, type McpManager } from "../services/mcp.js";
 import { expandMentions } from "../services/mentions.js";
 import { translateSessionEvent } from "../pi/events.js";
-import type { FastcarModels } from "../pi/runtime.js";
+import { resolveConductorModel, type FastcarModels } from "../pi/runtime.js";
 import type { SubagentKind, SubagentManager } from "../pi/subagents.js";
 import { completePrompt } from "../services/llmService.js";
 import { getPromptTemplate, resolveTemplate } from "../services/promptTemplates.js";
@@ -154,15 +154,32 @@ export class ThreadManager {
     }
   }
 
-  /** The conductor's reasoning effort follows the ⚙ setting, live sessions included. */
+  /** The conductor model as Settings → Models currently has it. */
+  private liveConductorModel() {
+    const choice = this.settings?.conductorModel() ?? {
+      provider: this.cfg.conductorProvider,
+      slug: this.cfg.conductorModel,
+    };
+    return resolveConductorModel(this.models.runtime, this.cfg, choice);
+  }
+
+  /**
+   * The ⚙ settings changed. Effort is pushed straight into live sessions; a
+   * conductor model change is handled like an agent edit — every agent that
+   * follows the setting (null model columns) re-resolves, and its live session
+   * is marked stale and rebuilt on the next turn.
+   */
   private onSettingsChanged(): void {
     const effort = this.conductorReasoningEffort();
+    const agentIds = new Set<string>();
     for (const rt of this.runtimes.values()) {
+      if (rt.agent) agentIds.add(rt.agent.id);
       // An agent that pins its own effort is not following the ⚙ setting, so
       // pushing the global value into its session would silently override it.
       if (rt.agent?.effortPinned) continue;
       rt.conductor?.setReasoningEffort(effort);
     }
+    for (const id of agentIds) void this.onAgentChanged(id);
   }
 
   /**
@@ -387,7 +404,7 @@ export class ThreadManager {
     let response = "";
     let delivery: { ok: boolean; status: "success" | "error" | "skipped"; response: string };
     try {
-      response = await completePrompt(this.models, promptText);
+      response = await completePrompt(this.models, promptText, this.liveConductorModel());
       this.stageAndSend(rt, this.slugOf(rt), undefined, { kind: "message_end", text: response });
       await this.flushStaged(rt);
     } catch (err) {

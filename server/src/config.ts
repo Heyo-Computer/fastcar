@@ -3,6 +3,13 @@ import fs from "node:fs";
 import "./env.js";
 import { REASONING_EFFORTS, SUBAGENT_PROVIDERS, type ReasoningEffort, type SubagentProvider } from "@fastcar/shared";
 
+/**
+ * Default conductor model: a fast, tool-capable model on OpenRouter. The
+ * conductor plans and delegates rather than writing code itself, so latency
+ * matters more than raw capability. Change it in Settings → Models.
+ */
+export const DEFAULT_CONDUCTOR_MODEL = "google/gemini-3.8-flash";
+
 export interface Config {
   port: number;
   databaseUrl: string;
@@ -29,15 +36,15 @@ export interface Config {
   subagentProvider: SubagentProvider;
   /** OMLX (OpenAI-compatible) base URL; default http://localhost:8080/v1. */
   omlxBaseUrl: string;
-  inceptionBaseUrl: string;
-  /** InceptionLabs chat model id the conductor runs on (INCEPTION_MODEL). */
-  inceptionModel: string;
   /**
-   * max_tokens sent on every conductor request. Mercury shares this budget
-   * between internal reasoning and the answer, so raise it (INCEPTION_MAX_TOKENS)
-   * if high-effort runs stop with finish_reason "length".
+   * Boot-time default provider/model for the conductor (the builtin agent and
+   * one-shot prompt threads). The settings UI overrides both at runtime; these
+   * are what "reset to default" restores. CONDUCTOR_PROVIDER / CONDUCTOR_MODEL.
    */
-  inceptionMaxTokens: number;
+  conductorProvider: SubagentProvider;
+  conductorModel: string;
+  /** Base URL of the local mock OpenAI-compatible server (FASTCAR_MOCK=1 only). */
+  mockBaseUrl: string;
   /** Boot-time conductor reasoning effort; the settings UI overrides it at runtime. */
   conductorReasoningEffort: ReasoningEffort;
   /** Token identifying an admin caller (Feature 2/3 restrictions). Blank = no auth. */
@@ -152,7 +159,7 @@ export function loadConfig(): Config {
     throw new Error("DATABASE_URL is required");
   }
   if (!mock) {
-    const missing = ["INCEPTION_API_KEY", "OPENROUTER_API_KEY"].filter((k) => !env(k));
+    const missing = ["OPENROUTER_API_KEY"].filter((k) => !env(k));
     if (missing.length) {
       throw new Error(
         `Missing required env vars: ${missing.join(", ")} (set FASTCAR_MOCK=1 to run without keys)`,
@@ -161,7 +168,6 @@ export function loadConfig(): Config {
   } else {
     // The Pi provider layer resolves "$VAR" references at request time; give the
     // mock run harmless values so auth resolution never fails.
-    if (!env("INCEPTION_API_KEY")) process.env.INCEPTION_API_KEY = "mock-key";
     if (!env("OPENROUTER_API_KEY")) process.env.OPENROUTER_API_KEY = "mock-key";
   }
 
@@ -193,11 +199,9 @@ export function loadConfig(): Config {
       : "https://openrouter.ai/api/v1",
     subagentProvider: subagentProviderEnv("SUBAGENT_PROVIDER", "openrouter"),
     omlxBaseUrl: env("OMLX_BASE_URL") ?? "http://localhost:8080/v1",
-    inceptionBaseUrl: mock
-      ? `http://127.0.0.1:${mockPort}/v1`
-      : "https://api.inceptionlabs.ai/v1",
-    inceptionModel: env("INCEPTION_MODEL") ?? "mercury-3",
-    inceptionMaxTokens: Number(env("INCEPTION_MAX_TOKENS") ?? 16384),
+    conductorProvider: subagentProviderEnv("CONDUCTOR_PROVIDER", "openrouter"),
+    conductorModel: env("CONDUCTOR_MODEL") ?? DEFAULT_CONDUCTOR_MODEL,
+    mockBaseUrl: `http://127.0.0.1:${mockPort}/v1`,
     conductorReasoningEffort: reasoningEffortEnv("CONDUCTOR_REASONING_EFFORT", "medium"),
     adminToken: env("FASTCAR_ADMIN_TOKEN"),
     defaultOwner: env("FASTCAR_DEFAULT_OWNER") ?? null,

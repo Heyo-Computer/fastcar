@@ -44,7 +44,7 @@ export function AgentBuilderView({ agentId }: { agentId?: string }) {
   const [avatar, setAvatar] = useState("🤖");
   const [description, setDescription] = useState("");
   const [systemPrompt, setSystemPrompt] = useState("");
-  const [provider, setProvider] = useState<AgentModelProvider>("inceptionlabs");
+  const [provider, setProvider] = useState<AgentModelProvider>("openrouter");
   const [modelSlug, setModelSlug] = useState("");
   const [effort, setEffort] = useState<"" | "instant" | "medium" | "high">("");
   const [tools, setTools] = useState<string[]>([]);

@@ -191,9 +191,9 @@
                                 <p>
                                     One shared Pi
                                     <code>ModelRuntime</code> serves every
-                                    session. InceptionLabs
-                                    <strong>Mercury</strong> for the
-                                    conductor; everything else rides OpenRouter.
+                                    session. A fast Gemini Flash conductor by
+                                    default, switchable at runtime; everything
+                                    rides OpenRouter or a self-hosted endpoint.
                                     Pick a model per agent, per subagent.
                                 </p>
                             </article>
@@ -296,17 +296,17 @@
                                 <p>
                                     A single shared Pi
                                     <code>ModelRuntime</code> serves every
-                                    session. The InceptionLabs provider is
-                                    registered programmatically
-                                    (OpenAI-compatible); everything else rides
-                                    OpenRouter. Subagents are plain in-process
+                                    session. Every model rides OpenRouter or a
+                                    self-hosted OpenAI-compatible endpoint, and
+                                    each one can be swapped in Settings without
+                                    a redeploy. Subagents are plain in-process
                                     Pi <code>AgentSession</code>s with their own
                                     model, tools, and system prompt.
                                 </p>
                                 <ul class="vision-list">
                                     <li>
-                                        Conductor: InceptionLabs
-                                        <strong>Mercury</strong>
+                                        Conductor: Gemini Flash
+                                        <strong>(configurable)</strong>
                                     </li>
                                     <li>
                                         <code>maxcoding</code> →
@@ -323,7 +323,7 @@
 <pre class="arch-diagram">  ┌─────────────────────────────┐
   │   shared Pi ModelRuntime     │
   │   ┌─────────┐  ┌──────────┐  │
-  │   │ Mercury │  │ OpenRouter│ │
+  │   │ Flash   │  │ OpenRouter│ │
   │   │conductor│  │ subagents │ │
   │   └────┬────┘  └─────┬────┘ │
   │        │   maxcoding │      │
@@ -442,7 +442,7 @@ $ npm run migrate &amp;&amp; npm run dev</code></pre>
                         >.
                     </p>
                     <p class="footer-muted">
-                        Built by Heyo Computer. InceptionLabs Mercury ·
+                        Built by Heyo Computer. Claude Code ·
                         OpenRouter · MCP.
                     </p>
                 </div>

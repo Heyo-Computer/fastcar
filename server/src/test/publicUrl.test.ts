@@ -85,8 +85,8 @@ describe("where the public URL surfaces", () => {
       publicUrl,
       publicUrlFromEnv,
       conductorReasoningEffort: "medium",
-      inceptionModel: "mercury-2.5",
-      inceptionMaxTokens: 1,
+      conductorProvider: "openrouter",
+      conductorModel: "test/conductor",
     }) as unknown as Config;
 
   it("artifact links carry a caveat only when using the fallback", () => {

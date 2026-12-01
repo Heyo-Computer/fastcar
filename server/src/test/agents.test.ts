@@ -3,7 +3,7 @@
  * deletion refusal.
  *
  * The interesting property under test is that a builtin's null columns mean
- * "resolve from code" rather than "unset" — that is what keeps INCEPTION_MODEL,
+ * "resolve from code" rather than "unset" — that is what keeps the conductor model setting,
  * CONDUCTOR_REASONING_EFFORT and edits to CONDUCTOR_BASE taking effect after
  * the migration.
  */
@@ -25,8 +25,8 @@ const RUN = Date.now().toString(36);
 const draft = (over: Partial<AgentDraft> = {}): AgentDraft => ({
   name: `News Desk ${RUN}`,
   systemPrompt: "You curate a daily news brief.",
-  modelProvider: "inceptionlabs",
-  modelSlug: "mercury-2.5",
+  modelProvider: "openrouter",
+  modelSlug: "test/conductor",
   tools: ["read", "web_search", "create_artifact"],
   ...over,
 });
@@ -57,8 +57,8 @@ test("agents", async (t) => {
     assert.equal(rec.tools, null);
 
     const r = svc.resolve(rec);
-    assert.equal(r.modelProvider, "inceptionlabs");
-    assert.equal(r.modelSlug, cfg.inceptionModel, "follows INCEPTION_MODEL, not a frozen literal");
+    assert.equal(r.modelProvider, cfg.conductorProvider);
+    assert.equal(r.modelSlug, cfg.conductorModel, "follows CONDUCTOR_MODEL, not a frozen literal");
     assert.equal(r.reasoningEffort, cfg.conductorReasoningEffort);
     assert.deepEqual(r.tools, [...CONDUCTOR_DEFAULT_TOOLS]);
   });

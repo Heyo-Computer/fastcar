@@ -80,8 +80,8 @@ test("schedule claim and recovery", async (t) => {
     name: `Sched ${RUN}`,
     slug: `sched-${RUN}`.slice(0, 32),
     systemPrompt: "x",
-    modelProvider: "inceptionlabs",
-    modelSlug: "mercury-2.5",
+    modelProvider: "openrouter",
+    modelSlug: "test/conductor",
     tools: ["read"],
   });
 

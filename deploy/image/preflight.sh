@@ -27,7 +27,7 @@ curl -fsS "http://127.0.0.1:${PORT:-3000}/api/health" >/dev/null 2>&1 \
 
 # The env contract: the app's process must have its config from the deployment.
 if [ -n "${PID:-}" ] && [ -r "/proc/$PID/environ" ]; then
-    for key in DATABASE_URL INCEPTION_API_KEY OPENROUTER_API_KEY; do
+    for key in DATABASE_URL OPENROUTER_API_KEY; do
         if tr '\0' '\n' < "/proc/$PID/environ" | grep -q "^$key="; then
             if tr '\0' '\n' < "/proc/$PID/environ" | grep -q "^$key=REPLACE_ME"; then
                 bad "$key is still a REPLACE_ME placeholder"

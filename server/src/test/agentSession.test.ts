@@ -62,9 +62,9 @@ function tempConfig(dataDir: string): Config {
     openrouterBaseUrl: `http://127.0.0.1:${MOCK_PORT}/api/v1`,
     subagentProvider: "openrouter",
     omlxBaseUrl: "http://localhost:8080/v1",
-    inceptionBaseUrl: `http://127.0.0.1:${MOCK_PORT}/v1`,
-    inceptionModel: "mercury-2.5",
-    inceptionMaxTokens: 12345,
+    conductorProvider: "openrouter",
+    conductorModel: "test/conductor",
+    mockBaseUrl: `http://127.0.0.1:${MOCK_PORT}/v1`,
     conductorReasoningEffort: "medium",
     adminToken: undefined,
     defaultOwner: null,
@@ -81,8 +81,8 @@ function agent(over: Partial<ResolvedAgent> = {}): ResolvedAgent {
     isBuiltin: false,
     supportsPlanMode: true,
     systemPrompt: "You are a focused test agent.",
-    modelProvider: "inceptionlabs",
-    modelSlug: "mercury-2.5",
+    modelProvider: "openrouter",
+    modelSlug: "test/conductor",
     reasoningEffort: "medium",
     effortPinned: false,
     maxTokens: null,
@@ -108,11 +108,9 @@ describe("per-agent session construction", () => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), "fastcar-agentsession-"));
     cfg = tempConfig(tmp);
     process.env.FASTCAR_MOCK = "1";
-    // tempConfig() bypasses loadConfig(), which is what normally injects these
-    // in mock mode (config.ts:103-104). Note the falsy check rather than `??=`:
-    // the repo's .env sets INCEPTION_API_KEY to the empty string, which is
-    // defined but useless, and Pi rejects it with "No API key found".
-    if (!process.env.INCEPTION_API_KEY) process.env.INCEPTION_API_KEY = "mock-key";
+    // tempConfig() bypasses loadConfig(), which is what normally injects this
+    // in mock mode. Note the falsy check rather than `??=`: a blank .env value
+    // is defined but useless, and Pi rejects it with "No API key found".
     if (!process.env.OPENROUTER_API_KEY) process.env.OPENROUTER_API_KEY = "mock-key";
     mock = await startMockOpenAI(MOCK_PORT);
     models = await buildModels(cfg);
@@ -174,8 +172,8 @@ describe("per-agent session construction", () => {
 
   it("follows the global effort when the agent pins none", async () => {
     const req = await turn(agent({ reasoningEffort: "instant", effortPinned: false }));
-    // conductorEffortToThinkingLevel maps instant -> low -> "instant".
-    assert.equal(req.reasoning_effort, "instant");
+    // conductorEffortToThinkingLevel maps instant -> low -> OpenRouter "low".
+    assert.equal(req.reasoning_effort, "low");
   });
 
   it("drops a tool whose service is absent, guidance included", async () => {
@@ -192,9 +190,8 @@ describe("per-agent session construction", () => {
       tools: [...CONDUCTOR_DEFAULT_TOOLS],
     });
     const req = await turn(builtin);
-    assert.equal(req.model, "mercury-2.5");
+    assert.equal(req.model, "test/conductor");
     assert.equal(req.reasoning_effort, "medium");
-    assert.equal(req.max_tokens, cfg.inceptionMaxTokens);
     // The golden omits email/artifact/mcp tools: this context wires none of
     // those services, exactly as the dev/smoke entry point does not.
     assert.deepEqual([...req.toolNames].sort(), CONDUCTOR_TOOLS_GOLDEN);

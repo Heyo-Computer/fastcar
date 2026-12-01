@@ -8,8 +8,8 @@ and each owns its own threads. Give one a **schedule** and it runs on a cron,
 publishing each morning's work as its own thread. Everything they produce lands
 in an **inbox**, which is where the app opens.
 
-Under the hood: InceptionLabs **Mercury** or any OpenRouter/OMLX model per
-agent, delegation to heavier subagents on **OpenRouter**, a Hermes-style dark
+Under the hood: a fast OpenRouter conductor (Gemini Flash by default,
+switchable in Settings → Models) or any OpenRouter/OMLX model per agent, delegation to heavier subagents on **OpenRouter**, a Hermes-style dark
 web UI, Postgres-backed threads and memories, a plan → approve → act workflow,
 blocking clarifying questions, Tavily web search, and voice prompts via
 speech-to-text.
@@ -59,9 +59,9 @@ the result to the `gh-pages` branch on every push to `main`.
    OpenRouter /audio/transcriptions: voice → text (never via Pi)
 ```
 
-**Model routing.** One shared Pi `ModelRuntime` serves every session. The
-InceptionLabs provider is registered programmatically (OpenAI-compatible,
-`$INCEPTION_API_KEY`); everything else rides OpenRouter (`$OPENROUTER_API_KEY`).
+**Model routing.** One shared Pi `ModelRuntime` serves every session. Models
+ride OpenRouter (`$OPENROUTER_API_KEY`) or a self-hosted OpenAI-compatible
+OMLX endpoint; slugs outside Pi's catalog are registered as thin overlays.
 Subagents are plain in-process Pi `AgentSession`s with their own model, tools,
 and system prompt — Pi deliberately ships no subagent primitive, so the
 conductor's `run_subagent` tool creates them on demand (with per-kind
@@ -135,7 +135,7 @@ and no `env_vars` — app-lb proxies requests straight to the files at
 
 - Node ≥ 22.19
 - Postgres (`DATABASE_URL`)
-- API keys: `INCEPTION_API_KEY`, `OPENROUTER_API_KEY`, `TAVILY_API_KEY`
+- API keys: `OPENROUTER_API_KEY`, `TAVILY_API_KEY`
   (or none — see mock mode)
 
 ## Setup
@@ -191,11 +191,10 @@ recurses forever.
 | Var | Purpose | Default |
 |---|---|---|
 | `DATABASE_URL` | Postgres connection | required |
-| `INCEPTION_API_KEY` | Conductor model auth (Mercury) | required unless mock |
-| `INCEPTION_MODEL` | InceptionLabs chat model id for the conductor | `mercury-3` |
-| `INCEPTION_MAX_TOKENS` | `max_tokens` per conductor request — budget shared by Mercury's reasoning and its answer; raise it if high-effort turns end with `finish_reason: "length"` | `16384` |
-| `CONDUCTOR_REASONING_EFFORT` | Default `reasoning_effort`: `instant`, `medium`, `high`. Settings → General overrides it at runtime (stored in `<data dir>/settings.json`); an agent that sets its own effort ignores both | `medium` |
-| `OPENROUTER_API_KEY` | Subagents + transcription | required unless mock |
+| `CONDUCTOR_PROVIDER` | Default conductor provider: `openrouter` or `omlx`. Settings → Models overrides it at runtime | `openrouter` |
+| `CONDUCTOR_MODEL` | Default conductor model slug. Settings → Models overrides it at runtime (stored in `<data dir>/settings.json`) | `google/gemini-3.8-flash` |
+| `CONDUCTOR_REASONING_EFFORT` | Default `reasoning_effort`: `instant`, `medium`, `high`. Settings → Models overrides it at runtime (stored in `<data dir>/settings.json`); an agent that sets its own effort ignores both | `medium` |
+| `OPENROUTER_API_KEY` | Conductor, subagents + transcription | required unless mock |
 | `MAXCODING_MODEL` | OpenRouter slug for the heavy coding subagent | `z-ai/glm-5.3` |
 | `MINIMODEL_MODEL` | OpenRouter slug for the fast/cheap subagent | `google/gemini-2.5-flash-lite` |
 | `TRANSCRIBE_MODEL` | OpenRouter STT model | `openai/whisper-large-v3` |
@@ -223,7 +222,7 @@ recurses forever.
   ("+ New agent") or `#/agent/new`; the builder lists every tool the server
   offers, grouped by category, with the ones that change things marked. The
   built-in **Conductor** is seeded on first migration and keeps working exactly
-  as before; its prompt, model and tools come from code (so `INCEPTION_MODEL`,
+  as before; its prompt, model and tools come from code and settings (so the conductor model,
   `CONDUCTOR_REASONING_EFFORT` and edits to `CONDUCTOR_BASE` still take effect),
   which is why it is read-only in the builder — duplicate it to customise.
   `ask_user` is always granted, and `submit_plan` whenever plan mode is on.
