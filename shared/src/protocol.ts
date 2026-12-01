@@ -253,6 +253,14 @@ export interface AppSettingsRequest {
 export type SubagentProvider = "openrouter" | "omlx";
 export const SUBAGENT_PROVIDERS: readonly SubagentProvider[] = ["openrouter", "omlx"];
 
+/**
+ * What runs the maxcoding worker. `claude-code` drives Claude Code through the
+ * Claude Agent SDK (needs ANTHROPIC_API_KEY); `pi` is an in-process Pi session
+ * on the subagent provider (OpenRouter / OMLX).
+ */
+export type MaxcodingBackend = "claude-code" | "pi";
+export const MAXCODING_BACKENDS: readonly MaxcodingBackend[] = ["claude-code", "pi"];
+
 /** One subagent's configurable model slug, or null to use the env default. */
 export interface SubagentModelEntry {
   /** The model slug as the provider knows it, e.g. "anthropic/claude-sonnet-4.5". */
@@ -268,12 +276,20 @@ export interface SubagentSettingsResponse {
   /** Per-kind model overrides; null model means fall back to the env default. */
   maxcoding: SubagentModelEntry;
   minimodel: SubagentModelEntry;
+  /** Effective maxcoding backend (stored, else the env/key-derived default). */
+  maxcodingBackend: MaxcodingBackend;
+  /** Claude model the claude-code backend runs; null = env default. */
+  claudeCodeModel: string | null;
+  /** True when ANTHROPIC_API_KEY is set, i.e. the claude-code backend can run. */
+  claudeCodeConfigured: boolean;
   /** The env-baked defaults the UI could "reset" to. */
   defaults: {
     provider: SubagentProvider;
     maxcodingModel: string;
     minimodelModel: string;
     omlxBaseUrl: string;
+    maxcodingBackend: MaxcodingBackend;
+    claudeCodeModel: string;
   };
 }
 
@@ -283,6 +299,9 @@ export interface SubagentSettingsRequest {
   omlxBaseUrl?: string;
   maxcoding?: SubagentModelEntry;
   minimodel?: SubagentModelEntry;
+  maxcodingBackend?: MaxcodingBackend;
+  /** null resets to the env default. */
+  claudeCodeModel?: string | null;
 }
 
 // ---------------------------------------------------------------------------

@@ -2,7 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { EventEmitter } from "node:events";
 import {
+  MAXCODING_BACKENDS,
   SUBAGENT_PROVIDERS,
+  type MaxcodingBackend,
   type SubagentProvider,
   type SubagentSettingsRequest,
   type SubagentSettingsResponse,
@@ -16,6 +18,12 @@ interface StoredSubagentSettings {
   omlxBaseUrl?: string;
   maxcodingModel?: string | null;
   minimodelModel?: string | null;
+  maxcodingBackend?: MaxcodingBackend;
+  claudeCodeModel?: string | null;
+}
+
+function isMaxcodingBackend(value: unknown): value is MaxcodingBackend {
+  return typeof value === "string" && (MAXCODING_BACKENDS as readonly string[]).includes(value);
 }
 
 /** Emits "changed" (no payload) after every successful update. */
@@ -62,6 +70,8 @@ export class SubagentSettings {
           raw.minimodelModel === null || isNonEmptyString(raw.minimodelModel)
             ? (raw.minimodelModel as string | null)
             : undefined,
+        maxcodingBackend: isMaxcodingBackend(raw.maxcodingBackend) ? raw.maxcodingBackend : undefined,
+        claudeCodeModel: isNonEmptyString(raw.claudeCodeModel) ? raw.claudeCodeModel : undefined,
       };
     } catch (err) {
       console.error("failed to parse subagent-settings.json, using defaults:", err);
@@ -96,6 +106,16 @@ export class SubagentSettings {
     return stored === undefined ? null : stored;
   }
 
+  /** Which engine runs maxcoding: the stored choice, else the env default. */
+  maxcodingBackend(): MaxcodingBackend {
+    return this.loadStored().maxcodingBackend ?? this.cfg.maxcodingBackend;
+  }
+
+  /** Claude model for the claude-code backend. */
+  claudeCodeModel(): string {
+    return this.loadStored().claudeCodeModel ?? this.cfg.claudeCodeModel;
+  }
+
   get(): SubagentSettingsResponse {
     const stored = this.loadStored();
     return {
@@ -103,11 +123,16 @@ export class SubagentSettings {
       omlxBaseUrl: stored.omlxBaseUrl ?? this.cfg.omlxBaseUrl,
       maxcoding: { model: stored.maxcodingModel === undefined ? null : stored.maxcodingModel },
       minimodel: { model: stored.minimodelModel === undefined ? null : stored.minimodelModel },
+      maxcodingBackend: stored.maxcodingBackend ?? this.cfg.maxcodingBackend,
+      claudeCodeModel: stored.claudeCodeModel ?? null,
+      claudeCodeConfigured: Boolean(process.env.ANTHROPIC_API_KEY?.trim()),
       defaults: {
         provider: this.cfg.subagentProvider,
         maxcodingModel: this.cfg.maxcodingModel,
         minimodelModel: this.cfg.minimodelModel,
         omlxBaseUrl: this.cfg.omlxBaseUrl,
+        maxcodingBackend: this.cfg.maxcodingBackend,
+        claudeCodeModel: this.cfg.claudeCodeModel,
       },
     };
   }
@@ -144,6 +169,22 @@ export class SubagentSettings {
         throw new Error("minimodel.model must be a non-empty string or null");
       }
       next.minimodelModel = model;
+    }
+
+    if (req.maxcodingBackend !== undefined) {
+      if (!isMaxcodingBackend(req.maxcodingBackend)) {
+        throw new Error(`maxcodingBackend must be one of ${MAXCODING_BACKENDS.join(", ")}`);
+      }
+      next.maxcodingBackend = req.maxcodingBackend;
+    }
+
+    if (req.claudeCodeModel !== undefined) {
+      const model = req.claudeCodeModel;
+      if (model !== null && !isNonEmptyString(model)) {
+        throw new Error("claudeCodeModel must be a non-empty string or null");
+      }
+      if (model === null) delete next.claudeCodeModel;
+      else next.claudeCodeModel = model.trim();
     }
 
     this.saveStored(next);

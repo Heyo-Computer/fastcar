@@ -64,6 +64,8 @@ function tempConfig(dataDir: string): Config {
     omlxBaseUrl: "http://localhost:8080/v1",
     conductorProvider: "openrouter",
     conductorModel: "test/conductor",
+    maxcodingBackend: "pi",
+    claudeCodeModel: "claude-test",
     mockBaseUrl: `http://127.0.0.1:${MOCK_PORT}/v1`,
     conductorReasoningEffort: "medium",
     adminToken: undefined,

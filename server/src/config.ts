@@ -1,7 +1,14 @@
 import path from "node:path";
 import fs from "node:fs";
 import "./env.js";
-import { REASONING_EFFORTS, SUBAGENT_PROVIDERS, type ReasoningEffort, type SubagentProvider } from "@fastcar/shared";
+import {
+  MAXCODING_BACKENDS,
+  REASONING_EFFORTS,
+  SUBAGENT_PROVIDERS,
+  type MaxcodingBackend,
+  type ReasoningEffort,
+  type SubagentProvider,
+} from "@fastcar/shared";
 
 /**
  * Default conductor model: a fast, tool-capable model on OpenRouter. The
@@ -43,6 +50,13 @@ export interface Config {
    */
   conductorProvider: SubagentProvider;
   conductorModel: string;
+  /**
+   * Default backend for the maxcoding worker (MAXCODING_BACKEND). Defaults to
+   * claude-code when ANTHROPIC_API_KEY is set, else pi.
+   */
+  maxcodingBackend: MaxcodingBackend;
+  /** Claude model the claude-code backend runs (CLAUDE_CODE_MODEL). */
+  claudeCodeModel: string;
   /** Base URL of the local mock OpenAI-compatible server (FASTCAR_MOCK=1 only). */
   mockBaseUrl: string;
   /** Boot-time conductor reasoning effort; the settings UI overrides it at runtime. */
@@ -107,6 +121,15 @@ function subagentProviderEnv(name: string, fallback: SubagentProvider): Subagent
     throw new Error(`${name} must be one of ${SUBAGENT_PROVIDERS.join(", ")} (got "${raw}")`);
   }
   return value;
+}
+
+function maxcodingBackendEnv(): MaxcodingBackend {
+  const raw = env("MAXCODING_BACKEND")?.toLowerCase();
+  if (!raw) return env("ANTHROPIC_API_KEY") ? "claude-code" : "pi";
+  if (!(MAXCODING_BACKENDS as readonly string[]).includes(raw)) {
+    throw new Error(`MAXCODING_BACKEND must be one of ${MAXCODING_BACKENDS.join(", ")} (got "${raw}")`);
+  }
+  return raw as MaxcodingBackend;
 }
 
 /** Names people reach for instead of FASTCAR_PUBLIC_URL. */
@@ -201,6 +224,8 @@ export function loadConfig(): Config {
     omlxBaseUrl: env("OMLX_BASE_URL") ?? "http://localhost:8080/v1",
     conductorProvider: subagentProviderEnv("CONDUCTOR_PROVIDER", "openrouter"),
     conductorModel: env("CONDUCTOR_MODEL") ?? DEFAULT_CONDUCTOR_MODEL,
+    maxcodingBackend: maxcodingBackendEnv(),
+    claudeCodeModel: env("CLAUDE_CODE_MODEL") ?? "claude-opus-5-5",
     mockBaseUrl: `http://127.0.0.1:${mockPort}/v1`,
     conductorReasoningEffort: reasoningEffortEnv("CONDUCTOR_REASONING_EFFORT", "medium"),
     adminToken: env("FASTCAR_ADMIN_TOKEN"),

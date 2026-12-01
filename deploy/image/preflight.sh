@@ -38,6 +38,15 @@ if [ -n "${PID:-}" ] && [ -r "/proc/$PID/environ" ]; then
             bad "$key missing from the server's environment"
         fi
     done
+    # Optional, but a placeholder would select the Claude Code backend and fail
+    # every maxcoding run at auth.
+    if tr '\0' '\n' < "/proc/$PID/environ" | grep -q "^ANTHROPIC_API_KEY=REPLACE_ME"; then
+        bad "ANTHROPIC_API_KEY is still a REPLACE_ME placeholder (remove it to run maxcoding on Pi)"
+    elif tr '\0' '\n' < "/proc/$PID/environ" | grep -q "^ANTHROPIC_API_KEY=."; then
+        note "ok: ANTHROPIC_API_KEY present (maxcoding on Claude Code)"
+    else
+        note "note: no ANTHROPIC_API_KEY, maxcoding runs on Pi"
+    fi
 fi
 
 df -h /workspace 2>/dev/null | tail -1

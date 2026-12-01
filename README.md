@@ -47,7 +47,7 @@ the result to the `gh-pages` branch on every push to `main`.
                      │   prompt and full allowlist, from code     │
                      │       │                                   │
                      │  SubagentManager (in-process Pi sessions) │
-                     │   ├─ maxcoding  → openrouter/$MAXCODING_MODEL
+                     │   ├─ maxcoding  → Claude Code ($CLAUDE_CODE_MODEL), or openrouter/$MAXCODING_MODEL
                      │   └─ minimodel  → openrouter/$MINIMODEL_MODEL
                      │                                           │
                      │  Scheduler (croner, 30s DB-driven tick)   │
@@ -195,7 +195,11 @@ recurses forever.
 | `CONDUCTOR_MODEL` | Default conductor model slug. Settings → Models overrides it at runtime (stored in `<data dir>/settings.json`) | `google/gemini-3.8-flash` |
 | `CONDUCTOR_REASONING_EFFORT` | Default `reasoning_effort`: `instant`, `medium`, `high`. Settings → Models overrides it at runtime (stored in `<data dir>/settings.json`); an agent that sets its own effort ignores both | `medium` |
 | `OPENROUTER_API_KEY` | Conductor, subagents + transcription | required unless mock |
-| `MAXCODING_MODEL` | OpenRouter slug for the heavy coding subagent | `z-ai/glm-5.3` |
+| `ANTHROPIC_API_KEY` | Runs the maxcoding worker on Claude Code (Claude Agent SDK). Without it maxcoding runs a Pi session on `MAXCODING_MODEL` | unset |
+| `MAXCODING_BACKEND` | `claude-code` or `pi`. Settings → Models overrides it at runtime | `claude-code` when `ANTHROPIC_API_KEY` is set, else `pi` |
+| `CLAUDE_CODE_MODEL` | Claude model maxcoding runs on the claude-code backend | `claude-opus-5-5` |
+| `CLAUDE_CODE_MAX_BUDGET_USD` | Optional hard spend ceiling per maxcoding run | unset |
+| `MAXCODING_MODEL` | OpenRouter slug for the heavy coding subagent on the pi backend | `z-ai/glm-5.3` |
 | `MINIMODEL_MODEL` | OpenRouter slug for the fast/cheap subagent | `google/gemini-2.5-flash-lite` |
 | `TRANSCRIBE_MODEL` | OpenRouter STT model | `openai/whisper-large-v3` |
 | `TAVILY_API_KEY` | Web search | optional |
