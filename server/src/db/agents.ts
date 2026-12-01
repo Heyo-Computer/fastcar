@@ -186,6 +186,15 @@ export async function countThreadsForAgent(id: string): Promise<number> {
   return Number(rows[0]?.n ?? 0);
 }
 
+/** Every thread an agent owns, archived ones included — for a cascading delete. */
+export async function listThreadIdsForAgent(id: string): Promise<string[]> {
+  const { rows } = await getPool().query<{ id: string }>(
+    "SELECT id FROM threads WHERE agent_id = $1",
+    [id],
+  );
+  return rows.map((r) => r.id);
+}
+
 export async function deleteAgent(id: string): Promise<boolean> {
   const { rowCount } = await getPool().query("DELETE FROM agents WHERE id = $1", [id]);
   return (rowCount ?? 0) > 0;

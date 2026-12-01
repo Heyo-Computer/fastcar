@@ -14,6 +14,7 @@ import { getPool, closePool } from "../db/pool.js";
 import { migrate } from "../db/migrate.js";
 import * as threadsDb from "../db/threads.js";
 import { AgentService, AgentValidationError } from "../services/agents.js";
+import { AgentInUseError, deleteAgent } from "../services/agentDeletion.js";
 import { CONDUCTOR_DEFAULT_TOOLS } from "../tools/registry.js";
 import type { AgentDraft } from "@fastcar/shared";
 
@@ -164,6 +165,68 @@ test("agents", async (t) => {
     await threadsDb.deleteThread(thread.id);
     await svc.delete(rec.id);
     assert.equal(await svc.get(rec.id), null);
+  });
+
+  await t.test("a plain delete reports what the agent still owns", async () => {
+    const rec = await svc.create(draft({ name: "Counted" }));
+    created.push(rec.id);
+    const t1 = await threadsDb.createThread("act", "chat", null, rec.id);
+    const t2 = await threadsDb.createThread("act", "chat", null, rec.id);
+    // An archived thread still counts: a cascade must not leave it behind.
+    await threadsDb.updateThread(t2.id, { archived: true });
+    const schedules = [{ id: "sched-1" }];
+    const removed: string[] = [];
+    const scheduler = {
+      list: async (agentId?: string) => (agentId === rec.id ? schedules : []),
+      remove: async (id: string) => void removed.push(id),
+    };
+    await assert.rejects(
+      () => deleteAgent({ agents: svc, scheduler }, rec.id),
+      (e: Error) =>
+        e instanceof AgentInUseError &&
+        e.dependents.threads === 2 &&
+        e.dependents.schedules === 1 &&
+        /2 thread\(s\) and 1 schedule\(s\)/.test(e.message),
+    );
+    // Refused means nothing was touched.
+    assert.deepEqual(removed, []);
+    assert.ok(await threadsDb.getThread(t1.id));
+    assert.ok(await svc.get(rec.id));
+  });
+
+  await t.test("a cascading delete removes threads and schedules through their services", async () => {
+    const rec = await svc.create(draft({ name: "Cascaded" }));
+    created.push(rec.id);
+    const t1 = await threadsDb.createThread("act", "chat", null, rec.id);
+    const t2 = await threadsDb.createThread("act", "chat", null, rec.id);
+    const deletedThreads: string[] = [];
+    const removed: string[] = [];
+    const manager = {
+      deleteThread: async (id: string) => {
+        deletedThreads.push(id);
+        await threadsDb.deleteThread(id);
+      },
+    };
+    const scheduler = {
+      list: async () => [{ id: "s-a" }, { id: "s-b" }],
+      remove: async (id: string) => void removed.push(id),
+    };
+    await deleteAgent({ agents: svc, manager, scheduler }, rec.id, { cascade: true });
+    assert.deepEqual(deletedThreads.sort(), [t1.id, t2.id].sort());
+    assert.deepEqual(removed, ["s-a", "s-b"]);
+    assert.equal(await svc.get(rec.id), null);
+    assert.equal(await threadsDb.getThread(t1.id), null);
+  });
+
+  await t.test("cascade never touches the builtin", async () => {
+    const b = await svc.builtin();
+    let touched = false;
+    const manager = { deleteThread: async () => void (touched = true) };
+    await assert.rejects(
+      () => deleteAgent({ agents: svc, manager }, b.id, { cascade: true }),
+      (e: Error) => e instanceof AgentValidationError && /cannot be deleted/.test(e.message),
+    );
+    assert.equal(touched, false);
   });
 
   await t.test("threads carry their agent through create and list", async () => {

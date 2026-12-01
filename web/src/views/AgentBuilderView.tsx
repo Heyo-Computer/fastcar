@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { AgentModelProvider, ToolCategory } from "@fastcar/shared";
 import { useStore } from "../state/store.ts";
 import { navigate } from "../lib/router.ts";
+import { DeleteAgentControl } from "../components/DeleteAgentControl.tsx";
 
 const CATEGORY_LABEL: Record<ToolCategory, string> = {
   filesystem: "Files",
@@ -173,6 +174,7 @@ export function AgentBuilderView({ agentId }: { agentId?: string }) {
           >
             Cancel
           </button>
+          {existing && <DeleteAgentControl agent={existing} />}
         </div>
       </header>
 
