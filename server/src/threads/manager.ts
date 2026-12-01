@@ -573,9 +573,12 @@ export class ThreadManager {
       // settle before reporting — a schedule that says "ok" the instant it
       // starts is worse than useless.
       await this.prompt(threadId, schedule.prompt);
-      await this.waitUntilSettled(threadId);
+      const settled = await this.waitUntilSettled(threadId);
       const rec = await threadsDb.getThread(threadId);
-      if (rec?.lastError) {
+      if (!settled) {
+        status = "error";
+        error = `still running after ${Math.round(this.scheduleRunTimeoutMs() / 60_000)} min (SCHEDULE_RUN_TIMEOUT_MS); the next firing waits until it finishes`;
+      } else if (rec?.lastError) {
         status = "error";
         error = rec.lastError;
       }
@@ -612,21 +615,35 @@ export class ThreadManager {
    * it, so "settled" means idle, or blocked on input/approval nobody is going
    * to give it — either way the run is over as far as the schedule cares.
    */
-  private waitUntilSettled(threadId: string, timeoutMs = 20 * 60_000): Promise<void> {
+  private waitUntilSettled(threadId: string, timeoutMs = this.scheduleRunTimeoutMs()): Promise<boolean> {
     const done = (s: ThreadStatus) => s !== "running";
     const rt = this.runtimes.get(threadId);
-    if (rt && done(rt.status)) return Promise.resolve();
+    if (rt && done(rt.status)) return Promise.resolve(true);
     return new Promise((resolve) => {
-      const timer = setTimeout(finish, timeoutMs);
+      const timer = setTimeout(() => finish(false), timeoutMs);
       const off = this.addClient((msg) => {
-        if (msg.type === "status" && msg.threadId === threadId && done(msg.status)) finish();
+        if (msg.type === "status" && msg.threadId === threadId && done(msg.status)) finish(true);
       });
-      function finish(): void {
+      function finish(settled: boolean): void {
         clearTimeout(timer);
         off();
-        resolve();
+        resolve(settled);
       }
     });
+  }
+
+  private scheduleRunTimeoutMs(): number {
+    const ms = this.cfg.scheduleRunTimeoutMs;
+    return ms && Number.isFinite(ms) && ms > 0 ? ms : 90 * 60_000;
+  }
+
+  /**
+   * True while a thread has a run in flight. The scheduler asks before firing
+   * so a long run (implement → CI → deploy) never overlaps the next firing of
+   * the same schedule, which would have two runs sharing one git checkout.
+   */
+  isThreadRunning(threadId: string): boolean {
+    return this.runtimes.get(threadId)?.status === "running";
   }
 
   async renameThread(threadId: string, title: string): Promise<void> {

@@ -41,6 +41,7 @@
       "TAVILY_API_KEY": "REPLACE_ME_TAVILY_API_KEY",
       "ANTHROPIC_API_KEY": "REPLACE_ME_ANTHROPIC_API_KEY",
       "CLAUDE_CODE_MODEL": "claude-opus-5-5",
+      "GH_TOKEN": "REPLACE_ME_GH_TOKEN",
       "MAXCODING_MODEL": "z-ai/glm-5.3",
       "MINIMODEL_MODEL": "google/gemini-2.5-flash-lite",
       "TRANSCRIBE_MODEL": "openai/whisper-large-v3",

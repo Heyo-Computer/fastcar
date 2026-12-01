@@ -2,6 +2,8 @@ import * as agentsDb from "../db/agents.js";
 import * as threadsDb from "../db/threads.js";
 import { AgentValidationError, type AgentService } from "./agents.js";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** What still belongs to an agent, reported when a plain delete is refused. */
 export interface AgentDependents {
   threads: number;
@@ -48,7 +50,8 @@ export async function deleteAgent(
   id: string,
   opts: { cascade?: boolean } = {},
 ): Promise<void> {
-  const rec = await deps.agents.get(id);
+  // A malformed id would reach Postgres as an invalid uuid and surface as a 500.
+  const rec = UUID_RE.test(id) ? await deps.agents.get(id) : null;
   if (!rec) throw new AgentNotFoundError(`no such agent: ${id}`);
   if (rec.isBuiltin) throw new AgentValidationError("the builtin agent cannot be deleted");
 

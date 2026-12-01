@@ -217,6 +217,9 @@ recurses forever.
 | `SIGNAL_ACCOUNT` | Signal account (international format, `+15551234567`) the `signal_*` tools act as. Unset = Signal off | unset |
 | `SIGNAL_CLI_PATH` | signal-cli executable | `signal-cli` on `PATH` |
 | `SIGNAL_DATA_DIR` | signal-cli's `--data-dir`, holding the account's keys — keep it on persistent storage | `<data dir>/signal` |
+| `NOTIFY_SIGNAL_RECIPIENT` | Who `notify_owner` messages over Signal (number, uuid or group id). Unset = no `notify_owner` | unset |
+| `GH_TOKEN` | GitHub token for the `gh_*` tools (issues, PRs, CI checks, merge-on-green). Unset = no GitHub tools | unset |
+| `SCHEDULE_RUN_TIMEOUT_MS` | How long a scheduled run may take before its schedule records it as overrunning; the next firing waits for it either way | `5400000` (90 min) |
 
 ## Using it
 
@@ -452,6 +455,39 @@ The Agents view has three **sales templates** that work a [LoopsCRM](https://git
 - The templates hold no email or Signal tools.
 
 The templates live in `server/src/services/agentTemplates.ts`.
+
+## Shipper: issue → PR → green CI → merge → deploy → Signal
+
+The **Shipper** engineering template is an unattended loop. Each run it:
+
+1. takes the oldest open issue labelled `agent-ready` in a registered repository and relabels it `agent-working`;
+2. has maxcoding (Claude Code) implement it on an `agent/issue-<n>-…` branch, verify it and push;
+3. opens a PR (`Closes #<n>`), waits for CI, and squash-merges when every check passed;
+4. deploys, if the repository opts in (below), and checks a health URL;
+5. reports over Signal with `notify_owner`, and comments on the issue.
+
+If anything fails, it labels the issue `agent-blocked`, leaves the PR open, notifies you, and stops.
+
+**Setup:** set `GH_TOKEN`, `ANTHROPIC_API_KEY`, and Signal (`SIGNAL_ACCOUNT`) with `NOTIFY_SIGNAL_RECIPIENT`. Register the repositories (Settings → Repos), install the template from Agents, and turn its hourly schedule on.
+
+**Guardrails, enforced in code rather than the prompt:**
+- `gh_pr_merge` refuses unless CI ran and every check passed, and the PR is open, not a draft and conflict-free. A repo with no CI never auto-merges.
+- Claude Code runs without `GH_TOKEN`, so it can push branches but cannot open or merge PRs from Bash, around that gate.
+- A schedule never fires while its previous run is still going, so two runs never share a checkout.
+- `notify_owner` can only message `NOTIFY_SIGNAL_RECIPIENT`.
+
+**Opting a repository into deploys:** commit `.fastcar/ship.json`. Without it, the Shipper merges but never deploys. The Shipper runs exactly this `heyctl` command and nothing it invents.
+
+```json
+{
+  "deploy": {
+    "heyctl": { "subcommand": "rollout", "args": ["restart", "deployment/my-app"] },
+    "healthUrl": "https://my-app.example.com/api/health"
+  }
+}
+```
+
+If the deployment is this fastcar, the rollout restarts the VM the Shipper runs on. The Shipper sends its "deploying" message first; the run ends with the restart.
 
 ## Signal
 

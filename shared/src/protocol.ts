@@ -318,7 +318,7 @@ export const AGENT_MODEL_PROVIDERS: readonly AgentModelProvider[] = ["openrouter
 /** Category a tool falls into, for grouping the agent builder's checklist. */
 export type ToolCategory =
   | "filesystem" | "shell" | "delegation" | "interaction" | "memory"
-  | "web" | "git" | "ops" | "artifacts" | "mcp" | "email" | "signal" | "reminders";
+  | "web" | "git" | "github" | "ops" | "artifacts" | "mcp" | "email" | "signal" | "reminders";
 
 /** One row of GET /api/tools. */
 export interface ToolInfoRow {
@@ -403,8 +403,12 @@ export interface AgentTemplate {
   description: string;
   avatar: string;
   tools: string[];
-  /** MCP servers the agent needs (default names; install may map them). */
+  /** MCP servers the agent needs (default names; install may map them). Empty = none. */
   requiresMcp: string[];
+  /** Which model the agent runs: the delegation worker (default) or the conductor's. */
+  model?: "worker" | "conductor";
+  /** Grouping in the Agents view. */
+  group?: "sales" | "engineering";
   reasoningEffort?: ReasoningEffort;
   /** Created disabled on install. */
   schedule?: { name: string; cron: string; prompt: string };

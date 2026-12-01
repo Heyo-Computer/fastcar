@@ -61,6 +61,12 @@ export function claudeCodeOptions(
     ...process.env,
     CLAUDE_AGENT_SDK_CLIENT_APP: "fastcar",
   };
+  // No GitHub API token: Claude Code pushes branches with git's own
+  // credentials, while opening and merging PRs stays with the delegating
+  // agent's gh_* tools, where the merge-on-green-CI gate is enforced in code.
+  // Bash would otherwise let it run `gh pr merge` around that gate.
+  delete env.GH_TOKEN;
+  delete env.GITHUB_TOKEN;
   // Claude Code refuses to skip permission prompts as root unless told it is
   // in a sandbox. The fastcar VM is one: a disposable Firecracker microVM.
   if (process.getuid?.() === 0) env.IS_SANDBOX = "1";

@@ -168,7 +168,7 @@ export function claudeCodeMaxcodingAppend(reposDir: string): string {
 ${MAXCODING_REPORT}
 
 ## Repositories, GitHub and deployments
-Registered repositories live under \`${reposDir}\`; work in them with git directly. Create a branch for your change, commit with a clear message, and push when the task asks for it. The \`gh\` CLI is on PATH and authenticated when GH_TOKEN is set: use it for pull requests and CI status (\`gh pr create\`, \`gh pr checks\`) only when the task asks for that. Never merge a pull request or push to a default branch unless the task explicitly says to.
+Registered repositories live under \`${reposDir}\`; work in them with git directly. Create a branch for your change, commit with a clear message, and push the branch when the task asks for it. Never push to a default branch or rewrite published history. You have no GitHub API access: opening, reviewing and merging pull requests is done by the agent that delegated to you, so finish by reporting the branch you pushed.
 
 The \`heyctl\` CLI drives app-lb's admin API (deployments, microVM pools, certificates, secrets). Read verbs (get, describe, top, status) are safe; write verbs (create, apply, scale, set, restart, rollout, delete) change live deployments — use them only when the task explicitly asks you to deploy.`;
 }

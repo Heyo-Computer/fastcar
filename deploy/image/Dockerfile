@@ -221,6 +221,20 @@ COPY --from=codegraph /src/codegraph/target/release/codegraph /usr/local/bin/cod
 # by bare name through the heyctl tool (tools/heyctl.ts).
 COPY --from=heyctl /src/app-lb/target/release/heyctl /usr/local/bin/heyctl
 
+# gh — the GitHub CLI behind the gh_* tools (services/github.ts): issues, pull
+# requests, CI checks and the merge-on-green gate. Pinned prebuilt x86_64
+# tarball, checksum-verified; authenticates from GH_TOKEN at run time.
+ENV GH_VERSION=2.106.0 \
+    GH_SHA256=a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033
+RUN set -eux; \
+    curl -fsSL -o /tmp/gh.tar.gz \
+        "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz"; \
+    echo "${GH_SHA256}  /tmp/gh.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/gh.tar.gz -C /usr/local --strip-components=1 \
+        "gh_${GH_VERSION}_linux_amd64/bin/gh"; \
+    rm -f /tmp/gh.tar.gz; \
+    gh --version
+
 # The application. Context is the repo root; .dockerignore keeps node_modules,
 # local state and build output out of the context so the install below is
 # reproducible inside the image.

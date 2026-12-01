@@ -83,6 +83,17 @@ export interface Config {
    * signal-cli settings, present only when SIGNAL_ACCOUNT is set. Absent means
    * Signal is off: no signal-cli process, and the signal_* tools are unavailable.
    */
+  /**
+   * How long a scheduled run may take before the schedule stops waiting and
+   * records it as overrunning (SCHEDULE_RUN_TIMEOUT_MS, default 90 min). An
+   * implement → CI → deploy run takes far longer than a morning brief.
+   */
+  scheduleRunTimeoutMs?: number;
+  /**
+   * Who notify_owner messages over Signal (NOTIFY_SIGNAL_RECIPIENT): a phone
+   * number, uuid or group id. Only meaningful when Signal is configured.
+   */
+  notifySignalRecipient?: string;
   signal?: {
     /** The account (E.164 number) signal-cli acts as. */
     account: string;
@@ -233,5 +244,7 @@ export function loadConfig(): Config {
     publicUrl: (env("FASTCAR_PUBLIC_URL") ?? `http://localhost:${port}`).replace(/\/+$/, ""),
     publicUrlFromEnv: Boolean(env("FASTCAR_PUBLIC_URL")),
     signal: signalConfig(dataDir),
+    notifySignalRecipient: env("NOTIFY_SIGNAL_RECIPIENT"),
+    scheduleRunTimeoutMs: Number(env("SCHEDULE_RUN_TIMEOUT_MS") ?? 90 * 60_000),
   };
 }

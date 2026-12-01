@@ -38,6 +38,9 @@ if [ -n "${PID:-}" ] && [ -r "/proc/$PID/environ" ]; then
             bad "$key missing from the server's environment"
         fi
     done
+    if tr '\0' '\n' < "/proc/$PID/environ" | grep -q "^GH_TOKEN=REPLACE_ME"; then
+        bad "GH_TOKEN is still a REPLACE_ME placeholder (remove it to turn the gh_* tools off)"
+    fi
     # Optional, but a placeholder would select the Claude Code backend and fail
     # every maxcoding run at auth.
     if tr '\0' '\n' < "/proc/$PID/environ" | grep -q "^ANTHROPIC_API_KEY=REPLACE_ME"; then

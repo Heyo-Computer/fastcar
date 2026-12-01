@@ -18,11 +18,12 @@ const CATEGORY_LABEL: Record<ToolCategory, string> = {
   email: "Email",
   signal: "Signal",
   reminders: "Reminders",
+  github: "GitHub",
 };
 
 const CATEGORY_ORDER: ToolCategory[] = [
   "interaction", "web", "artifacts", "memory", "reminders", "filesystem", "shell",
-  "delegation", "git", "mcp", "ops", "email", "signal",
+  "delegation", "git", "github", "mcp", "ops", "email", "signal",
 ];
 
 const field =

@@ -33,6 +33,7 @@ which launches the server. Placeholders to replace before `serverctl apply`:
 | Key | Placeholder |
 | --- | --- |
 | `OPENROUTER_API_KEY` | `REPLACE_ME_OPENROUTER_API_KEY` — conductor, subagents + transcription |
+| `GH_TOKEN` | `REPLACE_ME_GH_TOKEN` — fine-grained PAT for the `gh_*` tools and the Shipper (Contents, Issues, Pull requests read/write; Checks read). Leave it out to turn GitHub off |
 | `ANTHROPIC_API_KEY` | `REPLACE_ME_ANTHROPIC_API_KEY` — maxcoding on Claude Code. Leave it out and maxcoding falls back to a Pi session on `MAXCODING_MODEL` |
 | `TAVILY_API_KEY` | `REPLACE_ME_TAVILY_API_KEY` — web search |
 | `routes[0].host` | `REPLACE_ME_ROUTE_HOST` — the public hostname, e.g. `fastcar.example.com` |
