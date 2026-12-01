@@ -158,7 +158,7 @@ ws.on("open", () => {
       () => null,
     );
     if (mockLog) {
-      const conductorModel = settingsAfter.conductor.model.split("/")[1];
+      const conductorModel = settingsAfter.conductor.slug;
       const lastConductorReq = [...mockLog.requests].reverse().find((r) => r.model === conductorModel);
       assert(
         lastConductorReq?.reasoning_effort === flipped,
