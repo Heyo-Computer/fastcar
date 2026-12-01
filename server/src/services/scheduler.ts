@@ -129,6 +129,11 @@ export class Scheduler {
   private async fire(id: string, force = false): Promise<{ threadId: string } | { skipped: string }> {
     const before = await schedulesDb.getSchedule(id);
     if (!before) return { skipped: "no such schedule" };
+    // Never overlap a run that is still going, even on "run now": two runs of
+    // one agent would share its repos' working trees.
+    if (before.lastRunThreadId && this.manager.isThreadRunning?.(before.lastRunThreadId)) {
+      return { skipped: "the previous run is still in progress" };
+    }
 
     const from = new Date();
     let next = nextRun(before.cron, before.timezone, from);

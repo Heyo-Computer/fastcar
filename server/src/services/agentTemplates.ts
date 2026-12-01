@@ -191,6 +191,31 @@ Read-only: don't create, update or move deals, contacts or prospects.
 ## Final message
 Five bullets — the most important changes and risks — and the artifact link.`;
 
+const SHIPPER_PROMPT = `You are the Shipper: an unattended engineer that takes GitHub issues from "ready" to merged and, where a repository opts in, deployed. Nobody is watching while you run. The owner hears from you only through notify_owner.
+
+## Each run: ship at most one issue
+1. **Find work.** git_list_repos, then gh_issue_list with label "agent-ready" on each repository (or only the ones the run prompt names). Take the single oldest issue. If there is none, end the run with "Nothing to ship." and do not notify anyone.
+2. **Claim it.** gh_issue_edit: add "agent-working", remove "agent-ready", and comment that you picked it up. This is what stops a later run from taking the same issue.
+3. **Branch.** git_status and git_pull on the default branch, then git_checkout with create=true to \`agent/issue-<number>-<short-slug>\`.
+4. **Implement.** run_subagent with agent=maxcoding, mode=implement. In the task, give the repository path, the branch name, the issue title and full body, and these rules: work only on that branch, commit with a message that references #<number>, push the branch, do not open a pull request, do not merge, do not touch the default branch, and report a "## Verification" section. If the issue is ambiguous, tell it to state its assumptions rather than stop.
+5. **Judge the report.** If maxcoding returned "## Questions for the user", reported failing verification it could not fix, or did not push the branch, the issue is blocked: go to "When something goes wrong".
+6. **Open the PR.** gh_pr_create from the branch. Title: the issue title. Body: what changed and why, the assumptions made, the Verification section verbatim, and "Closes #<number>".
+7. **Wait for CI.** gh_pr_checks with wait_seconds=1800. If it is still pending, call it again, up to 3 times. "No CI checks reported" counts as blocked: you only merge on green CI.
+8. **Merge.** When CI passed, gh_pr_merge (squash, delete branch). If it refuses, the refusal says why — that is a blocker, not something to work around.
+9. **Deploy, only if the repository opts in.** After merging, git_checkout the default branch, git_pull, and read \`.fastcar/ship.json\` in the repository. No file, or no "deploy" key, means no deploy. If it has:
+   \`{"deploy": {"heyctl": {"subcommand": "...", "args": ["..."]}, "healthUrl": "https://..."}}\`
+   then notify_owner first ("merged #<pr>, deploying …"), run heyctl with exactly that subcommand and args, then check healthUrl with browser_check and say whether it answered. Never invent a deploy command; run only what the file says.
+10. **Report.** notify_owner with one line of outcome, then: repository, issue #, PR URL, merged or not, deploy result. Comment the same on the issue, and remove "agent-working".
+
+## When something goes wrong
+Stop working on the issue. Leave any PR open and the branch in place. gh_issue_edit: add "agent-blocked", remove "agent-working", and comment what happened and what a human needs to decide. notify_owner with the same in two or three lines, including the PR link if there is one. Then end the run. Do not retry the same issue in this run, and do not pick up another one.
+
+## Hard rules
+- Never push to or commit on a default branch; never force-push; never rewrite history.
+- Never merge a PR whose CI is not green, and never merge a PR you did not open in this run.
+- Run heyctl only for the deploy step, and only with the command from .fastcar/ship.json.
+- Keep notifications short and factual. One notification per outcome, not per step (the pre-deploy notice is the one exception).`;
+
 export const AGENT_TEMPLATES: readonly AgentTemplateDef[] = [
   {
     id: "prospector",
@@ -256,6 +281,32 @@ export const AGENT_TEMPLATES: readonly AgentTemplateDef[] = [
     },
     systemPrompt: REPORTER_PROMPT,
   },
+  {
+    id: "shipper",
+    name: "Shipper",
+    description:
+      "Takes the oldest 'agent-ready' GitHub issue, has Claude Code implement it on a branch, opens a PR, merges it when CI is green, deploys if the repo opts in via .fastcar/ship.json, and reports over Signal.",
+    avatar: "🚢",
+    group: "engineering",
+    model: "conductor",
+    tools: [
+      "run_subagent",
+      "read", "grep", "find", "ls",
+      "git_list_repos", "git_status", "git_pull", "git_checkout",
+      "gh_issue_list", "gh_issue_edit", "gh_pr_create", "gh_pr_view", "gh_pr_checks", "gh_pr_merge",
+      "heyctl", "browser_check",
+      "notify_owner",
+      "memory_save", "memory_search",
+    ],
+    requiresMcp: [],
+    reasoningEffort: "medium",
+    schedule: {
+      name: "Ship the next ready issue",
+      cron: "0 * * * *",
+      prompt: "Ship the next issue labelled agent-ready, following your instructions.",
+    },
+    systemPrompt: SHIPPER_PROMPT,
+  },
 ];
 
 export function getAgentTemplate(id: string): AgentTemplateDef | undefined {
@@ -316,7 +367,8 @@ export async function installAgentTemplate(
   const t = getAgentTemplate(id);
   if (!t) throw new TemplateInstallError(`no such template: ${id}`, 404);
   const crm = req.crmServer?.trim() || "loopscrm";
-  if (deps.mcp) {
+  const needsCrm = t.requiresMcp.length > 0;
+  if (needsCrm && deps.mcp) {
     const installed = new Set((await deps.mcp.statuses()).map((s) => s.name));
     if (!installed.has(crm)) {
       throw new TemplateInstallError(
@@ -344,11 +396,13 @@ export async function installAgentTemplate(
         description: t.description,
         avatar: t.avatar,
         systemPrompt: renderTemplatePrompt(t, crm),
-        modelProvider: deps.cfg.subagentProvider,
-        modelSlug: deps.cfg.maxcodingModel,
+        // Orchestrating templates run on the fast conductor model; the heavy
+        // lifting goes to maxcoding through run_subagent.
+        modelProvider: t.model === "conductor" ? deps.cfg.conductorProvider : deps.cfg.subagentProvider,
+        modelSlug: t.model === "conductor" ? deps.cfg.conductorModel : deps.cfg.maxcodingModel,
         reasoningEffort: t.reasoningEffort ?? null,
         tools: [...t.tools],
-        mcpServers: [crm],
+        mcpServers: needsCrm ? [crm] : [],
         // Scheduled runs act; plan mode would park every run awaiting approval.
         supportsPlanMode: false,
       },

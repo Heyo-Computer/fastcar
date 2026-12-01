@@ -2,7 +2,7 @@
  * Context-window management on top of Pi's compaction.
  *
  * Pi's defaults compact only when the context is within `reserveTokens` of the
- * window and keep ~20k recent tokens, so a 128k Mercury conductor ran between
+ * window and keep ~20k recent tokens, so a 128k conductor ran between
  * ~40k and ~125k tokens — slow, rate-limited (every tool call resends it all),
  * and noticeably worse at tool use near the top. Two levers live here:
  *

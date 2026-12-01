@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import {
   REASONING_EFFORTS,
+  SUBAGENT_PROVIDERS,
   type AppSettingsResponse,
+  type ConductorProvider,
   type ReasoningEffort,
   type SmtpSettingsResponse,
 } from "@fastcar/shared";
@@ -18,22 +20,26 @@ const EFFORT_HELP: Record<ReasoningEffort, string> = {
 };
 
 /**
- * Settings modal: the conductor's reasoning effort (Mercury `reasoning_effort`,
- * applied to live threads from their next turn) and SMTP host/port/username/
+ * Settings modal: the conductor's model and reasoning effort (applied to live
+ * threads from their next turn), the delegation workers' models, and SMTP host/port/username/
  * password/from-address with a TLS/SSL toggle (stored encrypted server-side).
  * Saving is admin only — the server returns 403 when FASTCAR_ADMIN_TOKEN is
  * set and the caller is not an admin; in single-user dev mode everything is
  * editable.
  */
-type SettingsTab = "general" | "workers" | "repos" | "mcp" | "email";
+type SettingsTab = "models" | "repos" | "mcp" | "email";
 
 export function SettingsModal() {
   const setModal = useStore((s) => s.setModal);
-  const [tab, setTab] = useState<SettingsTab>("general");
+  const [tab, setTab] = useState<SettingsTab>("models");
   const lastSlashResult = useStore((s) => s.lastSlashResult);
 
   const [conductor, setConductor] = useState<AppSettingsResponse["conductor"] | null>(null);
   const [effort, setEffort] = useState<ReasoningEffort>("medium");
+  const [conductorProvider, setConductorProvider] = useState<ConductorProvider>("openrouter");
+  const [conductorSlug, setConductorSlug] = useState("");
+  const modelCatalog = useStore((s) => s.modelCatalog);
+  const loadModelCatalog = useStore((s) => s.loadModelCatalog);
   const [effortBusy, setEffortBusy] = useState(false);
   const [effortError, setEffortError] = useState<string | null>(null);
   const [effortSaved, setEffortSaved] = useState(false);
@@ -60,15 +66,23 @@ export function SettingsModal() {
   useEffect(() => {
     void loadConductor();
     void load();
-  }, []);
+    void loadModelCatalog();
+  }, [loadModelCatalog]);
+
+  const applyConductor = (c: AppSettingsResponse["conductor"]) => {
+    setConductor(c);
+    setEffort(c.reasoningEffort);
+    setConductorProvider(c.provider);
+    // Blank slug input = "follow the env default"; show the override only.
+    setConductorSlug(c.modelOverridden ? c.slug : "");
+  };
 
   const loadConductor = async () => {
     try {
       const res = await fetch("/api/settings");
       if (!res.ok) throw new Error(`settings unavailable (${res.status})`);
       const data = (await res.json()) as AppSettingsResponse;
-      setConductor(data.conductor);
-      setEffort(data.conductor.reasoningEffort);
+      applyConductor(data.conductor);
     } catch (err) {
       setEffortError(err instanceof Error ? err.message : String(err));
     }
@@ -82,7 +96,15 @@ export function SettingsModal() {
       const res = await fetch("/api/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conductor: { reasoningEffort: effort } }),
+        body: JSON.stringify({
+          conductor: {
+            reasoningEffort: effort,
+            // A blank slug clears the override (null = env default).
+            model: conductorSlug.trim()
+              ? { provider: conductorProvider, slug: conductorSlug.trim() }
+              : null,
+          },
+        }),
       });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
@@ -91,8 +113,7 @@ export function SettingsModal() {
         );
       }
       const data = (await res.json()) as AppSettingsResponse;
-      setConductor(data.conductor);
-      setEffort(data.conductor.reasoningEffort);
+      applyConductor(data.conductor);
       setEffortSaved(true);
     } catch (err) {
       setEffortError(err instanceof Error ? err.message : String(err));
@@ -173,27 +194,74 @@ export function SettingsModal() {
     }
   };
 
-  const general = (
+  const conductorDirty =
+    conductor !== null &&
+    (effort !== conductor.reasoningEffort ||
+      (conductorSlug.trim()
+        ? !conductor.modelOverridden ||
+          conductorSlug.trim() !== conductor.slug ||
+          conductorProvider !== conductor.provider
+        : conductor.modelOverridden));
+  const providerModels = modelCatalog.find((p) => p.id === conductorProvider)?.models ?? [];
+  const inputCls =
+    "w-full rounded-lg border border-border bg-panel-2 px-3 py-2 text-sm text-ink outline-none focus:border-accent/60";
+
+  const models = (
     <>
-      <SectionTitle>Conductor model</SectionTitle>
+      <SectionTitle>Conductor</SectionTitle>
       <p className="text-[0.72rem] text-ink-faint">
         {conductor ? (
           <>
-            Running on <code className="text-ink-dim">{conductor.model}</code> with a{" "}
-            {conductor.maxTokens.toLocaleString()}-token budget shared by reasoning and the answer.
-            Changes apply to every thread from its next turn.
+            The conductor plans, talks to you and delegates. It is running on{" "}
+            <code className="text-ink-dim">{conductor.model}</code>
+            {conductor.modelOverridden ? "" : " (env default)"}. A blank model follows the
+            environment default; changes apply to every thread from its next turn.
           </>
         ) : (
           "Loading…"
         )}
       </p>
 
+      <Field label="Provider">
+        <select
+          value={conductorProvider}
+          onChange={(e) => setConductorProvider(e.target.value as ConductorProvider)}
+          disabled={!conductor}
+          className={inputCls}
+        >
+          {SUBAGENT_PROVIDERS.map((p) => (
+            <option key={p} value={p}>
+              {p}
+              {conductor && p === conductor.defaultProvider ? " (env default)" : ""}
+            </option>
+          ))}
+        </select>
+      </Field>
+
+      <Field label="Model">
+        <input
+          value={conductorSlug}
+          onChange={(e) => setConductorSlug(e.target.value)}
+          placeholder={conductor?.defaultSlug}
+          list="conductor-model-options"
+          disabled={!conductor}
+          className={inputCls + " font-mono text-[0.8rem]"}
+        />
+        <datalist id="conductor-model-options">
+          {providerModels.map((m) => (
+            <option key={m.slug} value={m.slug}>
+              {m.label}
+            </option>
+          ))}
+        </datalist>
+      </Field>
+
       <Field label="Reasoning effort">
         <select
           value={effort}
           onChange={(e) => setEffort(e.target.value as ReasoningEffort)}
           disabled={!conductor}
-          className="w-full rounded-lg border border-border bg-panel-2 px-3 py-2 text-sm text-ink outline-none focus:border-accent/60"
+          className={inputCls}
         >
           {REASONING_EFFORTS.map((value) => (
             <option key={value} value={value}>
@@ -207,16 +275,29 @@ export function SettingsModal() {
       {effortError && <p className="text-[0.72rem] text-danger">⚠ {effortError}</p>}
       {effortSaved && <p className="text-[0.72rem] text-accent">✓ Saved.</p>}
 
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        <button
+          onClick={() => {
+            if (!conductor) return;
+            setConductorProvider(conductor.defaultProvider);
+            setConductorSlug("");
+            setEffort(conductor.defaultReasoningEffort);
+          }}
+          disabled={!conductor}
+          className="rounded-lg border border-border px-3 py-1.5 text-sm text-ink-dim hover:bg-panel-2 disabled:opacity-40"
+        >
+          Reset to env
+        </button>
         <button
           onClick={() => void saveConductor()}
-          disabled={effortBusy || !conductor || effort === conductor.reasoningEffort}
+          disabled={effortBusy || !conductorDirty}
           className="rounded-lg border border-accent-dim/50 bg-accent-dim/20 px-4 py-1.5 text-sm text-accent hover:bg-accent-dim/30 disabled:opacity-40"
         >
-          {effortBusy ? "Saving…" : "Save effort"}
+          {effortBusy ? "Saving…" : "Save conductor"}
         </button>
       </div>
 
+      <SubagentModelsPanel />
     </>
   );
 
@@ -380,8 +461,7 @@ export function SettingsModal() {
   );
 
   const TABS = [
-    { id: "general", label: "General", body: general },
-    { id: "workers", label: "Workers", body: <SubagentModelsPanel /> },
+    { id: "models", label: "Models", body: models },
     { id: "repos", label: "Repos", body: <RepoPanel /> },
     { id: "mcp", label: "MCP", body: <McpPanel /> },
     { id: "email", label: "Email", body: emailTab },

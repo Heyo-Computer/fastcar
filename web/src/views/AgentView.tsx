@@ -4,6 +4,7 @@ import { useStore } from "../state/store.ts";
 import { send } from "../lib/ws.ts";
 import { navigate, type AgentTab } from "../lib/router.ts";
 import { ScheduleList } from "./SchedulesView.tsx";
+import { DeleteAgentControl } from "../components/DeleteAgentControl.tsx";
 
 const TABS: Array<{ id: AgentTab; label: string }> = [
   { id: "threads", label: "Threads" },
@@ -194,6 +195,7 @@ export function AgentView({ agentId, tab }: { agentId: string; tab: AgentTab }) 
             >
               {agent.isBuiltin ? "View" : "Edit"}
             </button>
+            <DeleteAgentControl agent={agent} />
           </div>
         </div>
         <nav className="mt-3 flex gap-1">

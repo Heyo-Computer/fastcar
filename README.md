@@ -8,8 +8,8 @@ and each owns its own threads. Give one a **schedule** and it runs on a cron,
 publishing each morning's work as its own thread. Everything they produce lands
 in an **inbox**, which is where the app opens.
 
-Under the hood: InceptionLabs **Mercury** or any OpenRouter/OMLX model per
-agent, delegation to heavier subagents on **OpenRouter**, a Hermes-style dark
+Under the hood: a fast OpenRouter conductor (Gemini Flash by default,
+switchable in Settings → Models) or any OpenRouter/OMLX model per agent, delegation to heavier subagents on **OpenRouter**, a Hermes-style dark
 web UI, Postgres-backed threads and memories, a plan → approve → act workflow,
 blocking clarifying questions, Tavily web search, and voice prompts via
 speech-to-text.
@@ -47,7 +47,7 @@ the result to the `gh-pages` branch on every push to `main`.
                      │   prompt and full allowlist, from code     │
                      │       │                                   │
                      │  SubagentManager (in-process Pi sessions) │
-                     │   ├─ maxcoding  → openrouter/$MAXCODING_MODEL
+                     │   ├─ maxcoding  → Claude Code ($CLAUDE_CODE_MODEL), or openrouter/$MAXCODING_MODEL
                      │   └─ minimodel  → openrouter/$MINIMODEL_MODEL
                      │                                           │
                      │  Scheduler (croner, 30s DB-driven tick)   │
@@ -59,9 +59,9 @@ the result to the `gh-pages` branch on every push to `main`.
    OpenRouter /audio/transcriptions: voice → text (never via Pi)
 ```
 
-**Model routing.** One shared Pi `ModelRuntime` serves every session. The
-InceptionLabs provider is registered programmatically (OpenAI-compatible,
-`$INCEPTION_API_KEY`); everything else rides OpenRouter (`$OPENROUTER_API_KEY`).
+**Model routing.** One shared Pi `ModelRuntime` serves every session. Models
+ride OpenRouter (`$OPENROUTER_API_KEY`) or a self-hosted OpenAI-compatible
+OMLX endpoint; slugs outside Pi's catalog are registered as thin overlays.
 Subagents are plain in-process Pi `AgentSession`s with their own model, tools,
 and system prompt — Pi deliberately ships no subagent primitive, so the
 conductor's `run_subagent` tool creates them on demand (with per-kind
@@ -135,7 +135,7 @@ and no `env_vars` — app-lb proxies requests straight to the files at
 
 - Node ≥ 22.19
 - Postgres (`DATABASE_URL`)
-- API keys: `INCEPTION_API_KEY`, `OPENROUTER_API_KEY`, `TAVILY_API_KEY`
+- API keys: `OPENROUTER_API_KEY`, `TAVILY_API_KEY`
   (or none — see mock mode)
 
 ## Setup
@@ -191,12 +191,15 @@ recurses forever.
 | Var | Purpose | Default |
 |---|---|---|
 | `DATABASE_URL` | Postgres connection | required |
-| `INCEPTION_API_KEY` | Conductor model auth (Mercury) | required unless mock |
-| `INCEPTION_MODEL` | InceptionLabs chat model id for the conductor | `mercury-3` |
-| `INCEPTION_MAX_TOKENS` | `max_tokens` per conductor request — budget shared by Mercury's reasoning and its answer; raise it if high-effort turns end with `finish_reason: "length"` | `16384` |
-| `CONDUCTOR_REASONING_EFFORT` | Default `reasoning_effort`: `instant`, `medium`, `high`. Settings → General overrides it at runtime (stored in `<data dir>/settings.json`); an agent that sets its own effort ignores both | `medium` |
-| `OPENROUTER_API_KEY` | Subagents + transcription | required unless mock |
-| `MAXCODING_MODEL` | OpenRouter slug for the heavy coding subagent | `z-ai/glm-5.3` |
+| `CONDUCTOR_PROVIDER` | Default conductor provider: `openrouter` or `omlx`. Settings → Models overrides it at runtime | `openrouter` |
+| `CONDUCTOR_MODEL` | Default conductor model slug. Settings → Models overrides it at runtime (stored in `<data dir>/settings.json`) | `google/gemini-3.8-flash` |
+| `CONDUCTOR_REASONING_EFFORT` | Default `reasoning_effort`: `instant`, `medium`, `high`. Settings → Models overrides it at runtime (stored in `<data dir>/settings.json`); an agent that sets its own effort ignores both | `medium` |
+| `OPENROUTER_API_KEY` | Conductor, subagents + transcription | required unless mock |
+| `ANTHROPIC_API_KEY` | Runs the maxcoding worker on Claude Code (Claude Agent SDK). Without it maxcoding runs a Pi session on `MAXCODING_MODEL` | unset |
+| `MAXCODING_BACKEND` | `claude-code` or `pi`. Settings → Models overrides it at runtime | `claude-code` when `ANTHROPIC_API_KEY` is set, else `pi` |
+| `CLAUDE_CODE_MODEL` | Claude model maxcoding runs on the claude-code backend | `claude-opus-5-5` |
+| `CLAUDE_CODE_MAX_BUDGET_USD` | Optional hard spend ceiling per maxcoding run | unset |
+| `MAXCODING_MODEL` | OpenRouter slug for the heavy coding subagent on the pi backend | `z-ai/glm-5.3` |
 | `MINIMODEL_MODEL` | OpenRouter slug for the fast/cheap subagent | `google/gemini-2.5-flash-lite` |
 | `TRANSCRIBE_MODEL` | OpenRouter STT model | `openai/whisper-large-v3` |
 | `TAVILY_API_KEY` | Web search | optional |
@@ -214,6 +217,9 @@ recurses forever.
 | `SIGNAL_ACCOUNT` | Signal account (international format, `+15551234567`) the `signal_*` tools act as. Unset = Signal off | unset |
 | `SIGNAL_CLI_PATH` | signal-cli executable | `signal-cli` on `PATH` |
 | `SIGNAL_DATA_DIR` | signal-cli's `--data-dir`, holding the account's keys — keep it on persistent storage | `<data dir>/signal` |
+| `NOTIFY_SIGNAL_RECIPIENT` | Who `notify_owner` messages over Signal (number, uuid or group id). Unset = no `notify_owner` | unset |
+| `GH_TOKEN` | GitHub token for the `gh_*` tools (issues, PRs, CI checks, merge-on-green). Unset = no GitHub tools | unset |
+| `SCHEDULE_RUN_TIMEOUT_MS` | How long a scheduled run may take before its schedule records it as overrunning; the next firing waits for it either way | `5400000` (90 min) |
 
 ## Using it
 
@@ -223,7 +229,7 @@ recurses forever.
   ("+ New agent") or `#/agent/new`; the builder lists every tool the server
   offers, grouped by category, with the ones that change things marked. The
   built-in **Conductor** is seeded on first migration and keeps working exactly
-  as before; its prompt, model and tools come from code (so `INCEPTION_MODEL`,
+  as before; its prompt, model and tools come from code and settings (so the conductor model,
   `CONDUCTOR_REASONING_EFFORT` and edits to `CONDUCTOR_BASE` still take effect),
   which is why it is read-only in the builder — duplicate it to customise.
   `ask_user` is always granted, and `submit_plan` whenever plan mode is on.
@@ -449,6 +455,39 @@ The Agents view has three **sales templates** that work a [LoopsCRM](https://git
 - The templates hold no email or Signal tools.
 
 The templates live in `server/src/services/agentTemplates.ts`.
+
+## Shipper: issue → PR → green CI → merge → deploy → Signal
+
+The **Shipper** engineering template is an unattended loop. Each run it:
+
+1. takes the oldest open issue labelled `agent-ready` in a registered repository and relabels it `agent-working`;
+2. has maxcoding (Claude Code) implement it on an `agent/issue-<n>-…` branch, verify it and push;
+3. opens a PR (`Closes #<n>`), waits for CI, and squash-merges when every check passed;
+4. deploys, if the repository opts in (below), and checks a health URL;
+5. reports over Signal with `notify_owner`, and comments on the issue.
+
+If anything fails, it labels the issue `agent-blocked`, leaves the PR open, notifies you, and stops.
+
+**Setup:** set `GH_TOKEN`, `ANTHROPIC_API_KEY`, and Signal (`SIGNAL_ACCOUNT`) with `NOTIFY_SIGNAL_RECIPIENT`. Register the repositories (Settings → Repos), install the template from Agents, and turn its hourly schedule on.
+
+**Guardrails, enforced in code rather than the prompt:**
+- `gh_pr_merge` refuses unless CI ran and every check passed, and the PR is open, not a draft and conflict-free. A repo with no CI never auto-merges.
+- Claude Code runs without `GH_TOKEN`, so it can push branches but cannot open or merge PRs from Bash, around that gate.
+- A schedule never fires while its previous run is still going, so two runs never share a checkout.
+- `notify_owner` can only message `NOTIFY_SIGNAL_RECIPIENT`.
+
+**Opting a repository into deploys:** commit `.fastcar/ship.json`. Without it, the Shipper merges but never deploys. The Shipper runs exactly this `heyctl` command and nothing it invents.
+
+```json
+{
+  "deploy": {
+    "heyctl": { "subcommand": "rollout", "args": ["restart", "deployment/my-app"] },
+    "healthUrl": "https://my-app.example.com/api/health"
+  }
+}
+```
+
+If the deployment is this fastcar, the rollout restarts the VM the Shipper runs on. The Shipper sends its "deploying" message first; the run ends with the restart.
 
 ## Signal
 

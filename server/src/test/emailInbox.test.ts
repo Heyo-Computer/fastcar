@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import nodemailer from "nodemailer";
+import nodemailer, { type SendMailOptions, type Transporter } from "nodemailer";
 import type { Config } from "../config.js";
 import { migrate } from "../db/migrate.js";
 import { closePool, getPool } from "../db/pool.js";
@@ -171,12 +171,12 @@ describe("email tools against a fake IMAP server", () => {
       imapFactory: () => imap,
       transportFactory: () =>
         ({
-          sendMail: async (opts: nodemailer.SendMailOptions) => {
+          sendMail: async (opts: SendMailOptions) => {
             const info = await real.sendMail(opts);
             sent.push((info.message as Buffer).toString());
             return { ...info, accepted: [opts.to].flat(), rejected: [] };
           },
-        }) as unknown as nodemailer.Transporter,
+        }) as unknown as Transporter,
       pollMs: 60_000,
     });
     email.saveSettings({

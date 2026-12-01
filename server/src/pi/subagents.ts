@@ -20,6 +20,12 @@ import type { SubagentSettings } from "../services/subagentSettings.js";
 import { translateSessionEvent, extractText, extractUsage } from "./events.js";
 import { MAXCODING_PLAN_PROMPT, MAXCODING_PROMPT, MINIMODEL_PROMPT } from "./prompts.js";
 import { resolveSubagentModel, type FastcarModels } from "./runtime.js";
+import {
+  CLAUDE_CODE_CHANGE_TOOLS,
+  runClaudeCodeTurn,
+  type ClaudeCodeRunRequest,
+  type QueryFn,
+} from "./claudeCodeRunner.js";
 
 export type SubagentKind = "maxcoding" | "minimodel";
 
@@ -135,6 +141,8 @@ export class SubagentManager {
     private readonly mcp?: McpManager,
     /** Runtime subagent model settings; absent → use the boot-time models. */
     private readonly subagentSettings?: SubagentSettings,
+    /** Test seam: replaces the Claude Agent SDK's query(). */
+    private readonly opts: { claudeCodeQuery?: QueryFn } = {},
   ) {
     this.semaphores = {
       maxcoding: new Semaphore(2),
@@ -188,10 +196,31 @@ export class SubagentManager {
     });
   }
 
+  /**
+   * Which engine runs maxcoding. claude-code needs ANTHROPIC_API_KEY; without
+   * it the run falls back to Pi rather than failing every delegated task.
+   */
+  private maxcodingBackend(): "claude-code" | "pi" {
+    const chosen = this.subagentSettings?.maxcodingBackend() ?? this.cfg.maxcodingBackend;
+    if (chosen === "claude-code" && !process.env.ANTHROPIC_API_KEY?.trim() && !this.opts.claudeCodeQuery) {
+      if (!this.warnedNoAnthropicKey) {
+        console.warn("maxcoding backend is claude-code but ANTHROPIC_API_KEY is not set; using pi");
+        this.warnedNoAnthropicKey = true;
+      }
+      return "pi";
+    }
+    return chosen;
+  }
+
+  private warnedNoAnthropicKey = false;
+
   private async runInner(req: SubagentRunRequest): Promise<SubagentReport> {
     const { kind, task, taskId, signal, onEvent } = req;
     const pool = poolKey(kind, req.mode);
     if (signal?.aborted) throw new Error("aborted before start");
+    if (kind === "maxcoding" && this.maxcodingBackend() === "claude-code") {
+      return this.runClaudeCode(req);
+    }
 
     const agentDir = path.join(this.cfg.dataDir, "agent");
     const loader = new DefaultResourceLoader({
@@ -265,5 +294,43 @@ export class SubagentManager {
       unsubscribe();
       session.dispose();
     }
+  }
+
+  /** maxcoding on Claude Code, with the same verification contract as Pi. */
+  private async runClaudeCode(req: SubagentRunRequest): Promise<SubagentReport> {
+    const mode = req.mode ?? "implement";
+    const budget = Number(process.env.CLAUDE_CODE_MAX_BUDGET_USD);
+    const ccReq: ClaudeCodeRunRequest = {
+      task: req.task,
+      mode,
+      cwd: this.cfg.workdir,
+      reposDir: this.cfg.reposDir,
+      model: this.subagentSettings?.claudeCodeModel() ?? this.cfg.claudeCodeModel,
+      signal: req.signal,
+      onEvent: (ev) => req.onEvent(req.kind, req.taskId, ev),
+      ...(Number.isFinite(budget) && budget > 0 ? { maxBudgetUsd: budget } : {}),
+    };
+    const queryFn = this.opts.claudeCodeQuery;
+
+    const first = await runClaudeCodeTurn(ccReq, `Task: ${req.task}`, { queryFn });
+    let report = first.text;
+    let usage = first.usage;
+    if (first.isError && !report) {
+      throw new Error(`Claude Code run failed: ${first.errorMessage ?? "unknown error"}`);
+    }
+
+    const changedSomething = CLAUDE_CODE_CHANGE_TOOLS.some((t) => first.toolsUsed.has(t));
+    if (mode === "implement" && changedSomething && !hasVerification(report) && first.sessionId) {
+      const followUp = await runClaudeCodeTurn(ccReq, VERIFICATION_REMINDER, {
+        queryFn,
+        resume: first.sessionId,
+      });
+      if (followUp.text) {
+        report = `${report}\n\n${followUp.text}`;
+        usage = mergeUsage(usage, followUp.usage);
+      }
+    }
+    if (first.isError) report += `\n\n(Claude Code ended with: ${first.errorMessage})`;
+    return { report: report || "(subagent produced no report)", usage };
   }
 }

@@ -27,6 +27,9 @@ import { createBrowserTools } from "./browser.js";
 import { createBrowserCheckTool } from "./browserCheck.js";
 import { createEmailTools } from "./email.js";
 import { createGitTools } from "./git.js";
+import { createGithubTools } from "./github.js";
+import { createNotifyTool } from "./notify.js";
+import { githubConfigured } from "../services/github.js";
 import { createHeyctlTools } from "./heyctl.js";
 import { createMcpTools } from "./mcp.js";
 import { createMemoryTools } from "./memory.js";
@@ -44,6 +47,7 @@ export type ToolCategory =
   | "memory"
   | "web"
   | "git"
+  | "github"
   | "ops"
   | "artifacts"
   | "mcp"
@@ -53,7 +57,8 @@ export type ToolCategory =
 
 /** Which optional dependency a tool's factory needs from the ToolContext. */
 export type ToolDep =
-  | "subagents" | "ask" | "plan" | "email" | "email_inbox" | "artifacts" | "mcp" | "signal" | "browser";
+  | "subagents" | "ask" | "plan" | "email" | "email_inbox" | "artifacts" | "mcp" | "signal" | "browser"
+  | "github" | "notify";
 
 export interface ToolDef {
   name: string;
@@ -96,6 +101,8 @@ type ToolGroup =
   | "browser_session"
   | "email"
   | "git"
+  | "github"
+  | "notify"
   | "heyctl"
   | "artifacts"
   | "mcp"
@@ -130,6 +137,8 @@ const GROUP_FACTORIES: Record<ToolGroup, (ctx: ToolContext) => ToolDefinition[]>
   browser_session: (c) => createBrowserTools(c.browsers!, c.threadId, c.cfg.workdir),
   email: (c) => createEmailTools(c.email!),
   git: (c) => createGitTools(c.cfg),
+  github: () => createGithubTools(),
+  notify: (c) => [createNotifyTool(c.signal!, c.cfg.notifySignalRecipient!)],
   heyctl: () => createHeyctlTools(),
   artifacts: (c) => createArtifactTools(c.artifacts!, c.threadId),
   mcp: (c) => createMcpTools(c.mcp!, c.allowedMcpServers),
@@ -163,6 +172,10 @@ function depSatisfied(def: ToolDef, ctx: ToolContext): boolean {
       return Boolean(ctx.signal);
     case "browser":
       return Boolean(ctx.browsers?.available());
+    case "github":
+      return githubConfigured();
+    case "notify":
+      return Boolean(ctx.signal && ctx.cfg.notifySignalRecipient);
   }
 }
 
@@ -296,6 +309,30 @@ export const TOOLS: readonly ToolDef[] = [
   g("git_purge", "Purge repository", "Delete a clone and deregister it.", true),
   g("git_list_repos", "List repositories", "List every registered repository.", false),
 
+  // ---- GitHub --------------------------------------------------------------
+  // Opening and merging PRs and editing issues are visible to others, so they
+  // are blocked in plan mode. gh_pr_merge also refuses in code unless CI ran
+  // and passed (services/github.ts).
+  h("gh_issue_list", "List issues", "List a repository's GitHub issues, optionally by label.", false),
+  h("gh_issue_edit", "Update issue", "Label, unlabel or comment on a GitHub issue.", true),
+  h("gh_pr_create", "Open pull request", "Open a pull request from the current branch.", true),
+  h("gh_pr_view", "View pull request", "Show a pull request's state and mergeability.", false),
+  h("gh_pr_checks", "PR CI checks", "Report or wait for a pull request's CI checks.", false),
+  h("gh_pr_merge", "Merge pull request", "Merge a pull request — only when CI ran and passed.", true),
+
+  // ---- Notify ----------------------------------------------------------------
+  // Reaches only the owner (NOTIFY_SIGNAL_RECIPIENT), so plan mode allows it.
+  {
+    name: "notify_owner",
+    label: "Notify the owner",
+    description: "Send the owner a Signal update: what shipped, or why the agent stopped.",
+    category: "signal",
+    builtin: false,
+    mutating: false,
+    requires: "notify",
+    group: "notify",
+  },
+
   // ---- Ops -----------------------------------------------------------------
   {
     name: "heyctl",
@@ -340,6 +377,9 @@ function r(name: string, label: string, description: string): ToolDef {
 }
 function g(name: string, label: string, description: string, mutating: boolean): ToolDef {
   return { name, label, description, category: "git", builtin: false, mutating, group: "git" };
+}
+function h(name: string, label: string, description: string, mutating: boolean): ToolDef {
+  return { name, label, description, category: "github", builtin: false, mutating, requires: "github", group: "github" };
 }
 function a(name: string, label: string, description: string, mutating: boolean): ToolDef {
   return {
@@ -531,10 +571,16 @@ export const CONDUCTOR_DEFAULT_TOOLS: readonly string[] = [
   // Dropped when no Chromium is installed.
   ...namesInGroup("browser_session"),
   ...namesInGroup("reminders"),
+  // Dropped unless gh has credentials (GH_TOKEN / gh auth login).
+  ...namesInGroup("github"),
+  // Dropped unless Signal and NOTIFY_SIGNAL_RECIPIENT are set.
+  "notify_owner",
 ];
 
 /** Read-only git, derived rather than hand-listed: git_status + git_list_repos. */
 const READ_ONLY_GIT_TOOLS = namesInGroup("git").filter((n) => !isMutating(n));
+/** gh_issue_list, gh_pr_view, gh_pr_checks. */
+const READ_ONLY_GITHUB_TOOLS = namesInGroup("github").filter((n) => !isMutating(n));
 /** The MCP tools that only inspect: mcp_list_servers + mcp_list_tools. */
 const MCP_READONLY = ["mcp_list_servers", "mcp_list_tools"];
 
@@ -550,9 +596,12 @@ export const SUBAGENT_PRESETS: Record<SubagentPool, readonly string[]> = {
   // maxcoding gets git except clone and purge — the repository registry's
   // lifecycle stays with the conductor, which can ask the user about it. The
   // same split applies to MCP: it can call installed servers, not install them.
+  // GitHub is read-only here: opening and merging PRs stays with the agent
+  // that delegated, where gh_pr_merge's green-CI gate applies.
   maxcoding: [
     "read", "bash", "edit", "write", "grep", "find", "ls", "web_search", "browser_check",
     ...namesInGroup("git").filter((n) => n !== "git_clone" && n !== "git_purge"),
+    ...READ_ONLY_GITHUB_TOOLS,
     "heyctl",
     ...MCP_READONLY, "mcp_call",
   ],
@@ -562,7 +611,7 @@ export const SUBAGENT_PRESETS: Record<SubagentPool, readonly string[]> = {
   // app-lb state; the tool itself cannot tell read from write, so the plan
   // prompt forbids mutating subcommands there.
   "maxcoding:plan": [
-    "read", "grep", "find", "ls", "web_search", ...READ_ONLY_GIT_TOOLS,
+    "read", "grep", "find", "ls", "web_search", ...READ_ONLY_GIT_TOOLS, ...READ_ONLY_GITHUB_TOOLS,
     "heyctl", ...MCP_READONLY,
   ],
   minimodel: ["read", "grep", "find", "ls", "web_search", ...READ_ONLY_GIT_TOOLS, ...MCP_READONLY],

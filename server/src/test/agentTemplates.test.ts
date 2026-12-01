@@ -34,7 +34,7 @@ test("agent templates: static checks", () => {
     assert.deepEqual(unknown, [], `${t.id} names unknown tools`);
     const p = renderTemplatePrompt(t, "crm-prod");
     assert.ok(!p.includes("{{CRM}}"), `${t.id} prompt still has a placeholder`);
-    assert.ok(p.includes('"crm-prod"'), `${t.id} prompt names the CRM server`);
+    if (t.requiresMcp.length) assert.ok(p.includes('"crm-prod"'), `${t.id} prompt names the CRM server`);
     assert.match(t.id, /^[a-z0-9][a-z0-9-]{1,31}$/, "template id doubles as the agent slug");
   }
   // The prospector must never be told it may contact people or convert prospects.
@@ -97,6 +97,25 @@ test("agent templates: install", async (t) => {
       installAgentTemplate({ ...deps, mcp: fakeMcp([]) }, "prospector", { slug: slug("prospector") }, null),
       (e: unknown) => e instanceof TemplateInstallError && e.status === 400 && /MCP server named "loopscrm"/.test(e.message),
     );
+  });
+
+  await t.test("the shipper needs no MCP server and runs on the conductor model", async () => {
+    // No CRM installed at all: an engineering template must not care.
+    const { agent, scheduleId } = await installAgentTemplate(
+      { ...deps, mcp: fakeMcp([]) },
+      "shipper",
+      { slug: slug("shipper") },
+      null,
+    );
+    assert.equal(agent.modelProvider, cfg.conductorProvider);
+    assert.equal(agent.modelSlug, cfg.conductorModel);
+    assert.deepEqual(agent.mcpServers, []);
+    assert.ok(agent.tools?.includes("gh_pr_merge"));
+    assert.ok(agent.tools?.includes("notify_owner"));
+    assert.equal(agent.supportsPlanMode, false);
+    assert.ok(scheduleId, "schedule created");
+    const { rows } = await getPool().query<{ enabled: boolean }>("SELECT enabled FROM schedules WHERE id = $1", [scheduleId]);
+    assert.equal(rows[0]?.enabled, false);
   });
 
   await t.test("unknown template is a 404", async () => {

@@ -28,7 +28,7 @@ import { adoptUnregisteredRepos, collectRepoStatuses, gitEvents } from "../servi
 import { mcpEvents, type McpManager } from "../services/mcp.js";
 import { expandMentions } from "../services/mentions.js";
 import { translateSessionEvent } from "../pi/events.js";
-import type { FastcarModels } from "../pi/runtime.js";
+import { resolveConductorModel, type FastcarModels } from "../pi/runtime.js";
 import type { SubagentKind, SubagentManager } from "../pi/subagents.js";
 import { completePrompt } from "../services/llmService.js";
 import { getPromptTemplate, resolveTemplate } from "../services/promptTemplates.js";
@@ -154,15 +154,32 @@ export class ThreadManager {
     }
   }
 
-  /** The conductor's reasoning effort follows the ⚙ setting, live sessions included. */
+  /** The conductor model as Settings → Models currently has it. */
+  private liveConductorModel() {
+    const choice = this.settings?.conductorModel() ?? {
+      provider: this.cfg.conductorProvider,
+      slug: this.cfg.conductorModel,
+    };
+    return resolveConductorModel(this.models.runtime, this.cfg, choice);
+  }
+
+  /**
+   * The ⚙ settings changed. Effort is pushed straight into live sessions; a
+   * conductor model change is handled like an agent edit — every agent that
+   * follows the setting (null model columns) re-resolves, and its live session
+   * is marked stale and rebuilt on the next turn.
+   */
   private onSettingsChanged(): void {
     const effort = this.conductorReasoningEffort();
+    const agentIds = new Set<string>();
     for (const rt of this.runtimes.values()) {
+      if (rt.agent) agentIds.add(rt.agent.id);
       // An agent that pins its own effort is not following the ⚙ setting, so
       // pushing the global value into its session would silently override it.
       if (rt.agent?.effortPinned) continue;
       rt.conductor?.setReasoningEffort(effort);
     }
+    for (const id of agentIds) void this.onAgentChanged(id);
   }
 
   /**
@@ -387,7 +404,7 @@ export class ThreadManager {
     let response = "";
     let delivery: { ok: boolean; status: "success" | "error" | "skipped"; response: string };
     try {
-      response = await completePrompt(this.models, promptText);
+      response = await completePrompt(this.models, promptText, this.liveConductorModel());
       this.stageAndSend(rt, this.slugOf(rt), undefined, { kind: "message_end", text: response });
       await this.flushStaged(rt);
     } catch (err) {
@@ -556,9 +573,12 @@ export class ThreadManager {
       // settle before reporting — a schedule that says "ok" the instant it
       // starts is worse than useless.
       await this.prompt(threadId, schedule.prompt);
-      await this.waitUntilSettled(threadId);
+      const settled = await this.waitUntilSettled(threadId);
       const rec = await threadsDb.getThread(threadId);
-      if (rec?.lastError) {
+      if (!settled) {
+        status = "error";
+        error = `still running after ${Math.round(this.scheduleRunTimeoutMs() / 60_000)} min (SCHEDULE_RUN_TIMEOUT_MS); the next firing waits until it finishes`;
+      } else if (rec?.lastError) {
         status = "error";
         error = rec.lastError;
       }
@@ -595,21 +615,35 @@ export class ThreadManager {
    * it, so "settled" means idle, or blocked on input/approval nobody is going
    * to give it — either way the run is over as far as the schedule cares.
    */
-  private waitUntilSettled(threadId: string, timeoutMs = 20 * 60_000): Promise<void> {
+  private waitUntilSettled(threadId: string, timeoutMs = this.scheduleRunTimeoutMs()): Promise<boolean> {
     const done = (s: ThreadStatus) => s !== "running";
     const rt = this.runtimes.get(threadId);
-    if (rt && done(rt.status)) return Promise.resolve();
+    if (rt && done(rt.status)) return Promise.resolve(true);
     return new Promise((resolve) => {
-      const timer = setTimeout(finish, timeoutMs);
+      const timer = setTimeout(() => finish(false), timeoutMs);
       const off = this.addClient((msg) => {
-        if (msg.type === "status" && msg.threadId === threadId && done(msg.status)) finish();
+        if (msg.type === "status" && msg.threadId === threadId && done(msg.status)) finish(true);
       });
-      function finish(): void {
+      function finish(settled: boolean): void {
         clearTimeout(timer);
         off();
-        resolve();
+        resolve(settled);
       }
     });
+  }
+
+  private scheduleRunTimeoutMs(): number {
+    const ms = this.cfg.scheduleRunTimeoutMs;
+    return ms && Number.isFinite(ms) && ms > 0 ? ms : 90 * 60_000;
+  }
+
+  /**
+   * True while a thread has a run in flight. The scheduler asks before firing
+   * so a long run (implement → CI → deploy) never overlaps the next firing of
+   * the same schedule, which would have two runs sharing one git checkout.
+   */
+  isThreadRunning(threadId: string): boolean {
+    return this.runtimes.get(threadId)?.status === "running";
   }
 
   async renameThread(threadId: string, title: string): Promise<void> {

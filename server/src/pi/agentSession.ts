@@ -194,14 +194,12 @@ export async function createManagedSession(deps: AgentSessionDeps): Promise<Agen
       memories = await recentMemories();
       mcpSummary = (await deps.mcp?.promptSummary(agent.mcpServers ?? undefined)) ?? "";
       await loader.reload();
-      // The session captures the system prompt at creation; push the rebuilt
-      // prompt into live agent state so the next turn sees the current mode.
-      session.agent.state.systemPrompt = composeAgentPrompt(
-        agent,
-        deps.getMode(),
-        memories,
-        mcpSummary,
-      );
+      // Pi keeps the system prompt in the transcript and caches the options it
+      // is built from. Re-applying the active tool loadout rebuilds those from
+      // the reloaded loader (whose override composes the current mode,
+      // memories and MCP summary); the next turn then carries a system message
+      // patching only the prompt sections that changed.
+      session.setActiveToolsByName(session.getActiveToolNames());
     },
     setReasoningEffort,
   };

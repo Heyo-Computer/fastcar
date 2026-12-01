@@ -24,6 +24,8 @@ function TemplatesSection() {
 
   if (!data || data.templates.length === 0) return null;
   const crmMissing = !data.mcpServers.includes(crm);
+  const sales = data.templates.filter((t) => t.requiresMcp.length > 0);
+  const engineering = data.templates.filter((t) => t.requiresMcp.length === 0);
 
   const install = async (id: string) => {
     setBusy(id);
@@ -47,28 +49,8 @@ function TemplatesSection() {
     }
   };
 
-  return (
-    <section className="mb-8">
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h3 className="text-[0.72rem] uppercase tracking-wide text-ink-faint">Sales templates</h3>
-        <label className="ml-auto flex items-center gap-1.5 text-[0.72rem] text-ink-faint">
-          CRM MCP server
-          <input
-            value={crm}
-            onChange={(e) => setCrm(e.target.value.trim())}
-            className="w-28 rounded border border-border bg-panel px-1.5 py-0.5 text-ink"
-          />
-        </label>
-      </div>
-      {crmMissing && (
-        <p className="mb-2 text-[0.75rem] text-ink-dim">
-          These agents work LoopsCRM over MCP. Install it first under the name “{crm}”: MCP panel → your CRM’s{" "}
-          <code>/mcp</code> URL with header <code>Authorization: Bearer &lt;app-token&gt;</code>.
-        </p>
-      )}
-      {error && <p className="mb-2 text-[0.75rem] text-red-400">{error}</p>}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {data.templates.map((t) => (
+  const cards = (list: typeof data.templates) => (
+    list.map((t) => (
           <div key={t.id} className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-dashed border-border p-4">
             <span className="flex items-center gap-2">
               <span className="text-lg" aria-hidden>
@@ -91,7 +73,7 @@ function TemplatesSection() {
               </button>
             ) : (
               <button
-                disabled={busy !== null || crmMissing}
+                disabled={busy !== null || (t.requiresMcp.length > 0 && crmMissing)}
                 onClick={() => void install(t.id)}
                 className="mt-1 self-start rounded-lg border border-accent-dim/40 bg-accent-dim/20 px-3 py-1 text-[0.78rem] text-accent hover:bg-accent-dim/30 disabled:opacity-40"
               >
@@ -99,8 +81,45 @@ function TemplatesSection() {
               </button>
             )}
           </div>
-        ))}
-      </div>
+    ))
+  );
+
+  return (
+    <section className="mb-8 space-y-6">
+      {engineering.length > 0 && (
+        <div>
+          <h3 className="mb-2 text-[0.72rem] uppercase tracking-wide text-ink-faint">Engineering templates</h3>
+          <p className="mb-2 text-[0.75rem] text-ink-dim">
+            The Shipper needs <code>GH_TOKEN</code> for GitHub, <code>ANTHROPIC_API_KEY</code> for Claude Code, and
+            Signal plus <code>NOTIFY_SIGNAL_RECIPIENT</code> for updates. It deploys only repos that contain a{" "}
+            <code>.fastcar/ship.json</code>.
+          </p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">{cards(engineering)}</div>
+        </div>
+      )}
+      {sales.length > 0 && (
+        <div>
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <h3 className="text-[0.72rem] uppercase tracking-wide text-ink-faint">Sales templates</h3>
+            <label className="ml-auto flex items-center gap-1.5 text-[0.72rem] text-ink-faint">
+              CRM MCP server
+              <input
+                value={crm}
+                onChange={(e) => setCrm(e.target.value.trim())}
+                className="w-28 rounded border border-border bg-panel px-1.5 py-0.5 text-ink"
+              />
+            </label>
+          </div>
+          {crmMissing && (
+            <p className="mb-2 text-[0.75rem] text-ink-dim">
+              These agents work LoopsCRM over MCP. Install it first under the name “{crm}”: MCP panel → your CRM’s{" "}
+              <code>/mcp</code> URL with header <code>Authorization: Bearer &lt;app-token&gt;</code>.
+            </p>
+          )}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">{cards(sales)}</div>
+        </div>
+      )}
+      {error && <p className="text-[0.75rem] text-red-400">{error}</p>}
     </section>
   );
 }

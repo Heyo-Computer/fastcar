@@ -187,10 +187,10 @@ export interface SmtpSettingsRequest {
 }
 
 /**
- * Conductor reasoning effort (InceptionLabs Mercury `reasoning_effort`):
- * instant = lowest latency, medium = default balance, high = harder planning
- * and coding. Stored server-side; applies to every conductor turn from the
- * next one on.
+ * Conductor reasoning effort, sent as the provider's reasoning parameter for
+ * reasoning-capable models: instant = lowest latency, medium = default
+ * balance, high = harder planning and coding. Stored server-side; applies to
+ * every conductor turn from the next one on.
  */
 export type ReasoningEffort = "instant" | "medium" | "high";
 export const REASONING_EFFORTS: readonly ReasoningEffort[] = ["instant", "medium", "high"];
@@ -209,20 +209,34 @@ export interface AppSettingsResponse {
     publicUrlFromEnv: boolean;
   };
   conductor: {
-    /** Provider/model id the conductor runs on, e.g. inceptionlabs/mercury-3. */
+    /** Provider/model id the conductor runs on, e.g. openrouter/google/gemini-3.8-flash. */
     model: string;
+    /** The effective provider and slug (stored override, else the env default). */
+    provider: ConductorProvider;
+    slug: string;
+    /** True when the provider/slug come from settings.json rather than env. */
+    modelOverridden: boolean;
+    /** Env-baked provider/slug (CONDUCTOR_PROVIDER / CONDUCTOR_MODEL) — what "reset" restores. */
+    defaultProvider: ConductorProvider;
+    defaultSlug: string;
     reasoningEffort: ReasoningEffort;
     /** Effort baked in by env (CONDUCTOR_REASONING_EFFORT) — what "reset" would restore. */
     defaultReasoningEffort: ReasoningEffort;
-    /** max_tokens sent per request — the budget shared by reasoning and the answer. */
-    maxTokens: number;
   };
 }
+
+/** Providers the conductor can run on — the same pair as the subagents. */
+export type ConductorProvider = SubagentProvider;
 
 /** POST /api/settings — partial; omitted fields keep their stored value. */
 export interface AppSettingsRequest {
   conductor?: {
     reasoningEffort?: ReasoningEffort;
+    /**
+     * Pin the conductor's model. `null` clears the override and falls back to
+     * the env default; omit to leave it unchanged.
+     */
+    model?: { provider: ConductorProvider; slug: string } | null;
   };
 }
 
@@ -239,6 +253,14 @@ export interface AppSettingsRequest {
 export type SubagentProvider = "openrouter" | "omlx";
 export const SUBAGENT_PROVIDERS: readonly SubagentProvider[] = ["openrouter", "omlx"];
 
+/**
+ * What runs the maxcoding worker. `claude-code` drives Claude Code through the
+ * Claude Agent SDK (needs ANTHROPIC_API_KEY); `pi` is an in-process Pi session
+ * on the subagent provider (OpenRouter / OMLX).
+ */
+export type MaxcodingBackend = "claude-code" | "pi";
+export const MAXCODING_BACKENDS: readonly MaxcodingBackend[] = ["claude-code", "pi"];
+
 /** One subagent's configurable model slug, or null to use the env default. */
 export interface SubagentModelEntry {
   /** The model slug as the provider knows it, e.g. "anthropic/claude-sonnet-4.5". */
@@ -254,12 +276,20 @@ export interface SubagentSettingsResponse {
   /** Per-kind model overrides; null model means fall back to the env default. */
   maxcoding: SubagentModelEntry;
   minimodel: SubagentModelEntry;
+  /** Effective maxcoding backend (stored, else the env/key-derived default). */
+  maxcodingBackend: MaxcodingBackend;
+  /** Claude model the claude-code backend runs; null = env default. */
+  claudeCodeModel: string | null;
+  /** True when ANTHROPIC_API_KEY is set, i.e. the claude-code backend can run. */
+  claudeCodeConfigured: boolean;
   /** The env-baked defaults the UI could "reset" to. */
   defaults: {
     provider: SubagentProvider;
     maxcodingModel: string;
     minimodelModel: string;
     omlxBaseUrl: string;
+    maxcodingBackend: MaxcodingBackend;
+    claudeCodeModel: string;
   };
 }
 
@@ -269,6 +299,9 @@ export interface SubagentSettingsRequest {
   omlxBaseUrl?: string;
   maxcoding?: SubagentModelEntry;
   minimodel?: SubagentModelEntry;
+  maxcodingBackend?: MaxcodingBackend;
+  /** null resets to the env default. */
+  claudeCodeModel?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -276,21 +309,16 @@ export interface SubagentSettingsRequest {
 // ---------------------------------------------------------------------------
 
 /**
- * Where an agent's model comes from. `inceptionlabs` exposes exactly one
- * registered model (INCEPTION_MODEL), so the builder fixes the slug there;
- * the other two accept an arbitrary slug via Pi's thin-overlay registration.
+ * Where an agent's model comes from. Both accept an arbitrary slug via Pi's
+ * thin-overlay registration.
  */
-export type AgentModelProvider = "inceptionlabs" | "openrouter" | "omlx";
-export const AGENT_MODEL_PROVIDERS: readonly AgentModelProvider[] = [
-  "inceptionlabs",
-  "openrouter",
-  "omlx",
-];
+export type AgentModelProvider = "openrouter" | "omlx";
+export const AGENT_MODEL_PROVIDERS: readonly AgentModelProvider[] = ["openrouter", "omlx"];
 
 /** Category a tool falls into, for grouping the agent builder's checklist. */
 export type ToolCategory =
   | "filesystem" | "shell" | "delegation" | "interaction" | "memory"
-  | "web" | "git" | "ops" | "artifacts" | "mcp" | "email" | "signal" | "reminders";
+  | "web" | "git" | "github" | "ops" | "artifacts" | "mcp" | "email" | "signal" | "reminders";
 
 /** One row of GET /api/tools. */
 export interface ToolInfoRow {
@@ -375,8 +403,12 @@ export interface AgentTemplate {
   description: string;
   avatar: string;
   tools: string[];
-  /** MCP servers the agent needs (default names; install may map them). */
+  /** MCP servers the agent needs (default names; install may map them). Empty = none. */
   requiresMcp: string[];
+  /** Which model the agent runs: the delegation worker (default) or the conductor's. */
+  model?: "worker" | "conductor";
+  /** Grouping in the Agents view. */
+  group?: "sales" | "engineering";
   reasoningEffort?: ReasoningEffort;
   /** Created disabled on install. */
   schedule?: { name: string; cron: string; prompt: string };

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { AgentModelProvider, ToolCategory } from "@fastcar/shared";
 import { useStore } from "../state/store.ts";
 import { navigate } from "../lib/router.ts";
+import { DeleteAgentControl } from "../components/DeleteAgentControl.tsx";
 
 const CATEGORY_LABEL: Record<ToolCategory, string> = {
   filesystem: "Files",
@@ -17,11 +18,12 @@ const CATEGORY_LABEL: Record<ToolCategory, string> = {
   email: "Email",
   signal: "Signal",
   reminders: "Reminders",
+  github: "GitHub",
 };
 
 const CATEGORY_ORDER: ToolCategory[] = [
   "interaction", "web", "artifacts", "memory", "reminders", "filesystem", "shell",
-  "delegation", "git", "mcp", "ops", "email", "signal",
+  "delegation", "git", "github", "mcp", "ops", "email", "signal",
 ];
 
 const field =
@@ -44,7 +46,7 @@ export function AgentBuilderView({ agentId }: { agentId?: string }) {
   const [avatar, setAvatar] = useState("🤖");
   const [description, setDescription] = useState("");
   const [systemPrompt, setSystemPrompt] = useState("");
-  const [provider, setProvider] = useState<AgentModelProvider>("inceptionlabs");
+  const [provider, setProvider] = useState<AgentModelProvider>("openrouter");
   const [modelSlug, setModelSlug] = useState("");
   const [effort, setEffort] = useState<"" | "instant" | "medium" | "high">("");
   const [tools, setTools] = useState<string[]>([]);
@@ -173,6 +175,7 @@ export function AgentBuilderView({ agentId }: { agentId?: string }) {
           >
             Cancel
           </button>
+          {existing && <DeleteAgentControl agent={existing} />}
         </div>
       </header>
 

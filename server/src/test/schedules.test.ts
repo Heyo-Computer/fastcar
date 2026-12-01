@@ -34,9 +34,15 @@ test("cron maths", async (t) => {
     // daily job has no 02:30 that day. It must still fire, not silently skip.
     const from = new Date("2026-03-08T00:00:00-05:00");
     const next = nextRun("30 2 * * *", "America/New_York", from)!;
-    assert.equal(next.toISOString(), "2026-03-08T07:30:00.000Z");
-    // 07:30Z is after the 07:00Z transition, i.e. 03:30 EDT — moved forward
-    // past the gap rather than dropped.
+    // It fires that same morning, at or just after the 07:00Z transition
+    // (03:00-03:30 EDT) — moved forward past the gap rather than dropped to
+    // the next day. croner 11 fires at the transition instant; 10 fired at
+    // 03:30. Either keeps the run.
+    assert.ok(
+      next.getTime() >= Date.parse("2026-03-08T07:00:00Z") &&
+        next.getTime() <= Date.parse("2026-03-08T07:30:00Z"),
+      `expected a firing in the 07:00Z-07:30Z window, got ${next.toISOString()}`,
+    );
   });
 
   await t.test("fall back fires once, not twice", () => {
@@ -80,8 +86,8 @@ test("schedule claim and recovery", async (t) => {
     name: `Sched ${RUN}`,
     slug: `sched-${RUN}`.slice(0, 32),
     systemPrompt: "x",
-    modelProvider: "inceptionlabs",
-    modelSlug: "mercury-2.5",
+    modelProvider: "openrouter",
+    modelSlug: "test/conductor",
     tools: ["read"],
   });
 

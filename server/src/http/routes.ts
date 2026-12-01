@@ -55,6 +55,7 @@ import type { BrowserSessions } from "../services/browserSessions.js";
 import type { AppSettings } from "../services/appSettings.js";
 import type { SubagentSettings } from "../services/subagentSettings.js";
 import { AgentValidationError, type AgentService } from "../services/agents.js";
+import { AgentInUseError, AgentNotFoundError, deleteAgent } from "../services/agentDeletion.js";
 import { installAgentTemplate, listAgentTemplates, TemplateInstallError } from "../services/agentTemplates.js";
 import { listAgentModels } from "../pi/runtime.js";
 import type { FastcarModels } from "../pi/runtime.js";
@@ -408,7 +409,7 @@ export function registerRoutes(
     }
   });
 
-  app.delete<{ Params: { id: string }; Querystring: { archive?: string } }>(
+  app.delete<{ Params: { id: string }; Querystring: { archive?: string; cascade?: string } }>(
     "/api/agents/:id",
     async (req, reply) => {
       if (!deps.agents) return reply.code(503).send({ error: "agents are not enabled" });
@@ -417,13 +418,23 @@ export function registerRoutes(
         if (req.query.archive === "1") {
           return { agent: deps.agents.toDef(await deps.agents.archive(req.params.id)) };
         }
-        await deps.agents.delete(req.params.id);
+        await deleteAgent(
+          { agents: deps.agents, manager: deps.manager, scheduler: deps.scheduler },
+          req.params.id,
+          { cascade: req.query.cascade === "1" },
+        );
         return { ok: true };
       } catch (err) {
-        if (err instanceof AgentValidationError) {
+        if (err instanceof AgentNotFoundError) return reply.code(404).send({ error: err.message });
+        if (err instanceof AgentInUseError) {
           // 409, not 400: the request is well formed, the agent is just still
-          // in use. The UI turns this into an "Archive instead?" prompt.
-          return reply.code(409).send({ error: err.message, canArchive: true });
+          // in use. The UI offers "Archive instead" or a cascading delete.
+          return reply
+            .code(409)
+            .send({ error: err.message, canArchive: true, canCascade: true, ...err.dependents });
+        }
+        if (err instanceof AgentValidationError) {
+          return reply.code(409).send({ error: err.message, canArchive: false, canCascade: false });
         }
         throw err;
       }

@@ -81,6 +81,24 @@ const ADDED_MUTATING = ["signal_send", "email_send", "browser_act"];
 // reminder_*: follow-up reminders (2026-10-01). No dependency, so never
 // dropped; they only touch fastcar's own state, so plan mode allows them.
 const ADDED_NO_DEPS = ["reminder_create", "reminder_list", "reminder_cancel"];
+// gh_*: GitHub issues, PRs and CI for the autonomous ship loop (2026-12-01);
+// dropped unless GH_TOKEN is set. Editing issues, opening and merging PRs are
+// visible to others, so plan mode blocks them; gh_pr_merge additionally
+// refuses in code unless CI passed. notify_owner (2026-12-01): Signal to the
+// owner only; dropped unless Signal and NOTIFY_SIGNAL_RECIPIENT are set, and
+// allowed in plan mode since it cannot reach anyone else.
+const ADDED_AFTER_REMINDERS = [
+  "gh_issue_list", "gh_issue_edit", "gh_pr_create", "gh_pr_view", "gh_pr_checks", "gh_pr_merge",
+  "notify_owner",
+];
+const ADDED_MUTATING_GITHUB = ["gh_issue_edit", "gh_pr_create", "gh_pr_merge"];
+// Read-only GitHub for maxcoding (implementing and planning): it can see
+// issues and CI, while opening and merging PRs stays with the delegating agent.
+const ADDED_TO_PRESETS: Record<string, string[]> = {
+  maxcoding: ["gh_issue_list", "gh_pr_view", "gh_pr_checks"],
+  "maxcoding:plan": ["gh_issue_list", "gh_pr_view", "gh_pr_checks"],
+  minimodel: [],
+};
 
 // --- deliberate renames since the freeze -----------------------------------
 // email → email_send (2026-09-30), in place, when email learned to read.
@@ -88,7 +106,13 @@ const ADDED_NO_DEPS = ["reminder_create", "reminder_list", "reminder_cancel"];
 const RENAMED: Record<string, string> = { email: "email_send" };
 const renamed = (names: string[]) => names.map((n) => RENAMED[n] ?? n);
 
-const cfg = { dataDir: "/tmp/fastcar-test", workdir: "/tmp" } as unknown as Config;
+const cfg = {
+  dataDir: "/tmp/fastcar-test",
+  workdir: "/tmp",
+  notifySignalRecipient: "+15550000000",
+} as unknown as Config;
+// The github dependency is "a token in the environment".
+process.env.GH_TOKEN = "test-token";
 const stub = <T,>() => ({}) as T;
 
 /** Every optional dependency present — the production conductor's situation. */
@@ -110,18 +134,24 @@ function fullCtx(): ToolContext {
 
 test("tool registry", async (t) => {
   await t.test("the conductor allowlist is unchanged", () => {
-    const want = [...renamed(CONDUCTOR_ALLOWLIST), ...ADDED_TO_CONDUCTOR, ...ADDED_NO_DEPS];
+    const want = [...renamed(CONDUCTOR_ALLOWLIST), ...ADDED_TO_CONDUCTOR, ...ADDED_NO_DEPS, ...ADDED_AFTER_REMINDERS];
     assert.deepEqual([...CONDUCTOR_DEFAULT_TOOLS], want);
     assert.deepEqual(buildToolset(CONDUCTOR_DEFAULT_TOOLS, fullCtx()).tools, want);
   });
 
   await t.test("the plan-mode mutating set is unchanged", () => {
-    assert.deepEqual([...MUTATING_TOOL_NAMES].sort(), [...MUTATING, ...ADDED_MUTATING].sort());
+    assert.deepEqual(
+      [...MUTATING_TOOL_NAMES].sort(),
+      [...MUTATING, ...ADDED_MUTATING, ...ADDED_MUTATING_GITHUB].sort(),
+    );
   });
 
   await t.test("subagent presets are unchanged", () => {
     for (const [pool, want] of Object.entries(PRESETS)) {
-      assert.deepEqual([...SUBAGENT_PRESETS[pool as keyof typeof SUBAGENT_PRESETS]], want, pool);
+      const preset = [...SUBAGENT_PRESETS[pool as keyof typeof SUBAGENT_PRESETS]];
+      const added = ADDED_TO_PRESETS[pool] ?? [];
+      assert.deepEqual(preset.filter((n) => !added.includes(n)), want, pool);
+      assert.deepEqual(preset.filter((n) => added.includes(n)).sort(), [...added].sort(), `${pool} additions`);
     }
   });
 
@@ -129,10 +159,18 @@ test("tool registry", async (t) => {
     const ctx = {
       ...fullCtx(), email: undefined, artifacts: undefined, mcp: undefined, signal: undefined, browsers: undefined,
     };
-    const { tools, dropped } = buildToolset(CONDUCTOR_DEFAULT_TOOLS, ctx);
+    const token = process.env.GH_TOKEN;
+    delete process.env.GH_TOKEN;
+    const { tools, dropped } = (() => {
+      try {
+        return buildToolset(CONDUCTOR_DEFAULT_TOOLS, ctx);
+      } finally {
+        process.env.GH_TOKEN = token;
+      }
+    })();
     const gone = ["email_send", "create_artifact", "update_artifact", "list_artifacts",
                   "mcp_install", "mcp_remove", "mcp_list_servers", "mcp_list_tools", "mcp_call",
-                  ...ADDED_TO_CONDUCTOR];
+                  ...ADDED_TO_CONDUCTOR, ...ADDED_AFTER_REMINDERS];
     assert.deepEqual(tools, [...renamed(CONDUCTOR_ALLOWLIST).filter((n) => !gone.includes(n)), ...ADDED_NO_DEPS]);
     assert.deepEqual(dropped.sort(), [...gone].sort());
   });

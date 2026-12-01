@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { FastifyBaseLogger } from "fastify";
 import { simpleParser, type AddressObject, type ParsedMail } from "mailparser";
-import nodemailer from "nodemailer";
+import nodemailer, { type SendMailOptions, type Transporter } from "nodemailer";
 import type { EmailInboxStatus, SmtpSettingsRequest, SmtpSettingsResponse } from "@fastcar/shared";
 import type { Config } from "../config.js";
 import * as db from "../db/email.js";
@@ -77,7 +77,7 @@ export interface ReadResult {
 export interface EmailServiceOptions {
   imapFactory?: ImapFactory;
   /** Swapped for a stream transport in tests. */
-  transportFactory?: (s: StoredSmtpSettings, password: string) => nodemailer.Transporter;
+  transportFactory?: (s: StoredSmtpSettings, password: string) => Transporter;
   /** Poll fallback when IDLE reports nothing (ms). */
   pollMs?: number;
   minBackoffMs?: number;
@@ -408,7 +408,7 @@ export class EmailService {
 
   // ---- sending ----------------------------------------------------------------
 
-  private buildTransport(): nodemailer.Transporter {
+  private buildTransport(): Transporter {
     const s = loadStored(this.cfg);
     if (!s.host || !s.fromAddress) {
       throw new Error("SMTP settings are not configured");

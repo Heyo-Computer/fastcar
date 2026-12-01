@@ -23,8 +23,9 @@ export const SUBAGENT_PROVIDER_IDS: Record<SubagentProvider, string> = {
 };
 
 /**
- * The conductor's user-facing effort setting expressed as the Pi thinking level
- * that the model's thinkingLevelMap turns back into Mercury's reasoning_effort.
+ * The conductor's user-facing effort setting expressed as a Pi thinking level,
+ * which Pi turns into the provider's reasoning parameter (OpenRouter's
+ * `reasoning.effort`) for reasoning-capable models.
  */
 export function conductorEffortToThinkingLevel(effort: ReasoningEffort): ThinkingLevel {
   switch (effort) {
@@ -39,8 +40,8 @@ export function conductorEffortToThinkingLevel(effort: ReasoningEffort): Thinkin
 
 /**
  * One shared ModelRuntime for the whole app: the conductor and every subagent
- * session route through it. InceptionLabs is registered explicitly; OpenRouter
- * is a Pi built-in (reads OPENROUTER_API_KEY). Auth/model state lives under the
+ * session route through it. OpenRouter is a Pi built-in (reads
+ * OPENROUTER_API_KEY); OMLX is registered explicitly. Auth/model state lives under the
  * app's own data dir so we never touch ~/.pi.
  */
 export async function buildModels(cfg: Config): Promise<FastcarModels> {
@@ -48,47 +49,6 @@ export async function buildModels(cfg: Config): Promise<FastcarModels> {
     authPath: path.join(cfg.dataDir, "pi-auth.json"),
     modelsPath: path.join(cfg.dataDir, "pi-models.json"),
     allowModelNetwork: false,
-  });
-
-  runtime.registerProvider("inceptionlabs", {
-    name: "InceptionLabs",
-    baseUrl: cfg.inceptionBaseUrl,
-    apiKey: "$INCEPTION_API_KEY",
-    api: "openai-completions",
-    authHeader: true,
-    models: [
-      {
-        id: cfg.inceptionModel,
-        name: cfg.inceptionModel,
-        // Mercury 2.5 takes OpenAI-style `reasoning_effort`; Pi only emits it
-        // when the model is flagged as reasoning-capable.
-        reasoning: true,
-        // Pi thinking level -> Mercury reasoning_effort (instant | medium | high).
-        // `off` is unsupported (null) so the session always sends an explicit
-        // effort; see conductorEffortToThinkingLevel().
-        thinkingLevelMap: {
-          off: null,
-          minimal: "instant",
-          low: "instant",
-          medium: "medium",
-          high: "high",
-        },
-        input: ["text"],
-        contextWindow: 128000,
-        // Shared budget for reasoning + answer (InceptionLabs recommends 8192
-        // by default; more is needed at high effort).
-        maxTokens: cfg.inceptionMaxTokens,
-        cost: { input: 0.25, output: 0.75, cacheRead: 0.025, cacheWrite: 0 },
-        compat: {
-          // Mercury is a diffusion LM behind an OpenAI-compatible API; keep the
-          // request surface conservative apart from reasoning_effort.
-          supportsStrictMode: false,
-          supportsDeveloperRole: false,
-          supportsReasoningEffort: true,
-          maxTokensField: "max_tokens",
-        },
-      },
-    ],
   });
 
   // In mock mode, shadow the built-in OpenRouter provider with one pointed at
@@ -104,10 +64,14 @@ export async function buildModels(cfg: Config): Promise<FastcarModels> {
   // time via the "$VAR" reference, mirroring OPENROUTER_API_KEY. In mock
   // mode the provider is pointed at the local mock server so subagent runs
   // need no real OMLX endpoint either.
-  registerOmlxProvider(runtime, cfg, cfg.mock ? cfg.inceptionBaseUrl : cfg.omlxBaseUrl);
+  registerOmlxProvider(runtime, cfg, cfg.mock ? cfg.mockBaseUrl : cfg.omlxBaseUrl);
 
-  const conductor = runtime.getModel("inceptionlabs", cfg.inceptionModel);
-  if (!conductor) throw new Error(`failed to register inceptionlabs/${cfg.inceptionModel}`);
+  // Boot-time default only: the live conductor model comes from AppSettings and
+  // is re-resolved per session via resolveAgentModel / resolveConductorModel.
+  const conductor = resolveConductorModel(runtime, cfg, {
+    provider: cfg.conductorProvider,
+    slug: cfg.conductorModel,
+  });
 
   const maxcoding = getOrRegisterOpenRouterModel(runtime, cfg, cfg.maxcodingModel);
   const minimodel = getOrRegisterOpenRouterModel(runtime, cfg, cfg.minimodelModel);
@@ -124,10 +88,14 @@ export function getOrRegisterOpenRouterModel(
   runtime: ModelRuntime,
   cfg: Config,
   slug: string,
+  opts: { reasoning?: boolean } = {},
 ): Model<any> {
   const providerId = cfg.mock ? "openrouter-mock" : "openrouter";
   const existing = runtime.getModel(providerId, slug);
   if (existing) return existing;
+  const reasoning = opts.reasoning ?? false;
+  const overlay = runtime.getModel("openrouter-extra", slug);
+  if (overlay && Boolean(overlay.reasoning) === reasoning) return overlay;
 
   runtime.registerProvider("openrouter-extra", {
     name: "OpenRouter",
@@ -136,11 +104,15 @@ export function getOrRegisterOpenRouterModel(
     api: "openai-completions",
     authHeader: true,
     models: [
-      ...collectExtraModels(runtime),
+      ...collectExtraModels(runtime).filter((m) => m.id !== slug),
       {
         id: slug,
         name: slug,
-        reasoning: false,
+        // Agent sessions (the conductor included) send a thinking level, so
+        // their overlays are flagged reasoning-capable; OpenRouter drops the
+        // parameter for models that do not support it. Subagents run with
+        // thinking off and keep the conservative default.
+        reasoning,
         input: ["text"],
         contextWindow: 200000,
         maxTokens: 32000,
@@ -171,10 +143,14 @@ function collectExtraModels(runtime: ModelRuntime) {
 }
 
 function registerMockOpenRouter(runtime: ModelRuntime, cfg: Config): void {
-  const models = [cfg.maxcodingModel, cfg.minimodelModel].map((id) => ({
+  const ids = [...new Set([cfg.conductorModel, cfg.maxcodingModel, cfg.minimodelModel])];
+  const models = ids.map((id) => ({
     id,
     name: id,
-    reasoning: false,
+    // The conductor sends a thinking level; mirror the real overlay so the
+    // mock sees OpenRouter's reasoning.effort on the wire.
+    reasoning: id === cfg.conductorModel,
+    compat: { thinkingFormat: "openrouter" as const },
     input: ["text"] as ("text" | "image")[],
     contextWindow: 128000,
     maxTokens: 16384,
@@ -268,7 +244,7 @@ export function resolveOmlxModel(
   const providerId = cfg.mock ? "omlx-mock" : SUBAGENT_PROVIDER_IDS.omlx;
   // In mock mode, ignore the configured base URL and point at the local mock
   // server (mirroring openrouter-mock) so keyless dev/test runs work.
-  const baseUrl = cfg.mock ? cfg.inceptionBaseUrl : configuredBaseUrl;
+  const baseUrl = cfg.mock ? cfg.mockBaseUrl : configuredBaseUrl;
   // Re-register to be sure the live setting is in effect. Re-registering
   // replaces the config but preserves the model list via collectProviderModels.
   if (runtime.getProvider(providerId)?.baseUrl !== baseUrl) {
@@ -318,22 +294,24 @@ export function resolveAgentModel(
   agent: { modelProvider: AgentModelProvider; modelSlug: string },
 ): Model<any> {
   switch (agent.modelProvider) {
-    case "inceptionlabs": {
-      // The InceptionLabs provider registers exactly one model, so an agent
-      // pointing at a different slug here is a configuration error rather than
-      // something to silently overlay.
-      const model = runtime.getModel("inceptionlabs", agent.modelSlug);
-      if (model) return model;
-      throw new Error(
-        `inceptionlabs/${agent.modelSlug} is not registered; this server runs INCEPTION_MODEL=${cfg.inceptionModel}`,
-      );
-    }
     case "omlx":
       return resolveOmlxModel(runtime, cfg, agent.modelSlug, cfg.omlxBaseUrl);
     case "openrouter":
     default:
-      return getOrRegisterOpenRouterModel(runtime, cfg, agent.modelSlug);
+      return getOrRegisterOpenRouterModel(runtime, cfg, agent.modelSlug, { reasoning: true });
   }
+}
+
+/**
+ * Resolve the conductor's model (builtin agent + one-shot prompt threads) from
+ * a provider/slug pair — the live AppSettings value or the env default.
+ */
+export function resolveConductorModel(
+  runtime: ModelRuntime,
+  cfg: Config,
+  choice: { provider: SubagentProvider; slug: string },
+): Model<any> {
+  return resolveAgentModel(runtime, cfg, { modelProvider: choice.provider, modelSlug: choice.slug });
 }
 
 /**
@@ -345,14 +323,6 @@ export function resolveAgentModel(
  * silently ignored. The UI greys the control out rather than pretending.
  */
 export function listAgentModels(runtime: ModelRuntime, cfg: Config): ModelsResponse {
-  const inception = runtime.getModels("inceptionlabs").map((m: Model<any>) => ({
-    provider: "inceptionlabs" as const,
-    slug: m.id,
-    label: m.name,
-    reasoningCapable: Boolean(m.reasoning),
-    contextWindow: m.contextWindow,
-  }));
-
   const orProviderId = cfg.mock ? "openrouter-mock" : "openrouter";
   const seen = new Set<string>();
   const openrouter = [
@@ -379,14 +349,6 @@ export function listAgentModels(runtime: ModelRuntime, cfg: Config): ModelsRespo
 
   return {
     providers: [
-      {
-        id: "inceptionlabs",
-        label: "InceptionLabs",
-        // One registered model; a free-text slug here would just fail at run time.
-        allowsArbitrarySlug: false,
-        configured: cfg.mock || Boolean(process.env.INCEPTION_API_KEY),
-        models: inception,
-      },
       {
         id: "openrouter",
         label: "OpenRouter",

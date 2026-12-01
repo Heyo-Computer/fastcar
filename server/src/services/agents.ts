@@ -65,6 +65,15 @@ export class AgentService {
     private readonly mcp?: McpManager,
   ) {}
 
+  private conductorModel(): { provider: AgentModelProvider; slug: string } {
+    return (
+      this.settings?.conductorModel() ?? {
+        provider: this.cfg.conductorProvider,
+        slug: this.cfg.conductorModel,
+      }
+    );
+  }
+
   private globalEffort(): ReasoningEffort {
     return this.settings?.conductorReasoningEffort() ?? this.cfg.conductorReasoningEffort;
   }
@@ -78,8 +87,9 @@ export class AgentService {
       isBuiltin: rec.isBuiltin,
       supportsPlanMode: rec.supportsPlanMode,
       systemPrompt: rec.systemPrompt,
-      modelProvider: rec.modelProvider ?? "inceptionlabs",
-      modelSlug: rec.modelSlug ?? this.cfg.inceptionModel,
+      // A null model means "follow the conductor setting" (Settings → Models).
+      modelProvider: rec.modelProvider ?? this.conductorModel().provider,
+      modelSlug: rec.modelSlug ?? this.conductorModel().slug,
       reasoningEffort: rec.reasoningEffort ?? this.globalEffort(),
       effortPinned: rec.reasoningEffort !== null,
       maxTokens: rec.maxTokens,

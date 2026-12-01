@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import {
+  MAXCODING_BACKENDS,
   SUBAGENT_PROVIDERS,
+  type MaxcodingBackend,
   type SubagentProvider,
   type SubagentSettingsResponse,
 } from "@fastcar/shared";
@@ -18,6 +20,8 @@ export function SubagentModelsPanel() {
   const [omlxBaseUrl, setOmlxBaseUrl] = useState("");
   const [maxcoding, setMaxcoding] = useState("");
   const [minimodel, setMinimodel] = useState("");
+  const [backend, setBackend] = useState<MaxcodingBackend>("claude-code");
+  const [claudeModel, setClaudeModel] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -32,6 +36,8 @@ export function SubagentModelsPanel() {
         setOmlxBaseUrl(d.omlxBaseUrl);
         setMaxcoding(d.maxcoding.model ?? "");
         setMinimodel(d.minimodel.model ?? "");
+        setBackend(d.maxcodingBackend);
+        setClaudeModel(d.claudeCodeModel ?? "");
       })
       .catch(() => setError("could not load subagent settings"));
   }, []);
@@ -49,6 +55,8 @@ export function SubagentModelsPanel() {
         // Blank means "fall back to the env default", which is what null encodes.
         maxcoding: { model: maxcoding.trim() || null },
         minimodel: { model: minimodel.trim() || null },
+        maxcodingBackend: backend,
+        claudeCodeModel: claudeModel.trim() || null,
       }),
     });
     setBusy(false);
@@ -110,14 +118,47 @@ export function SubagentModelsPanel() {
       )}
 
       <label className={lab}>
-        maxcoding — the heavyweight coding worker
-        <input
-          value={maxcoding}
-          onChange={(e) => setMaxcoding(e.target.value)}
-          placeholder={data?.defaults.maxcodingModel}
-          className={input + " mt-1 font-mono text-[0.8rem]"}
-        />
+        maxcoding runs on
+        <select
+          value={backend}
+          onChange={(e) => setBackend(e.target.value as MaxcodingBackend)}
+          className={input + " mt-1"}
+        >
+          {MAXCODING_BACKENDS.map((b) => (
+            <option key={b} value={b}>
+              {b === "claude-code" ? "Claude Code (Claude Agent SDK)" : "Pi session on the provider above"}
+              {data && b === data.defaults.maxcodingBackend ? " (env default)" : ""}
+            </option>
+          ))}
+        </select>
       </label>
+      {backend === "claude-code" && data && !data.claudeCodeConfigured && (
+        <p className="text-[0.72rem] text-warn">
+          ⚠ ANTHROPIC_API_KEY is not set on the server, so maxcoding falls back to Pi until it is.
+        </p>
+      )}
+
+      {backend === "claude-code" ? (
+        <label className={lab}>
+          maxcoding Claude model
+          <input
+            value={claudeModel}
+            onChange={(e) => setClaudeModel(e.target.value)}
+            placeholder={data?.defaults.claudeCodeModel}
+            className={input + " mt-1 font-mono text-[0.8rem]"}
+          />
+        </label>
+      ) : (
+        <label className={lab}>
+          maxcoding — the heavyweight coding worker
+          <input
+            value={maxcoding}
+            onChange={(e) => setMaxcoding(e.target.value)}
+            placeholder={data?.defaults.maxcodingModel}
+            className={input + " mt-1 font-mono text-[0.8rem]"}
+          />
+        </label>
+      )}
 
       <label className={lab}>
         minimodel — the fast, cheap read-only worker
@@ -140,6 +181,8 @@ export function SubagentModelsPanel() {
             setOmlxBaseUrl(data.defaults.omlxBaseUrl);
             setMaxcoding("");
             setMinimodel("");
+            setBackend(data.defaults.maxcodingBackend);
+            setClaudeModel("");
           }}
           disabled={!data}
           className="rounded-lg border border-border px-3 py-1.5 text-sm text-ink-dim hover:bg-panel-2 disabled:opacity-40"

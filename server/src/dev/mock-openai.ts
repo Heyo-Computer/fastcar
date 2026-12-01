@@ -36,6 +36,8 @@ interface ChatRequest {
   tools?: Array<{ function?: { name?: string } }>;
   stream?: boolean;
   reasoning_effort?: string;
+  /** OpenRouter's nested form: { reasoning: { effort } }. */
+  reasoning?: { effort?: string };
   max_tokens?: number;
 }
 
@@ -319,7 +321,8 @@ export function startMockOpenAI(port: number): Promise<http.Server> {
         const body = JSON.parse((await readBody(req)).toString()) as ChatRequest;
         recorded.push({
           model: body.model,
-          reasoning_effort: body.reasoning_effort,
+          // Flat (reasoning_effort) or OpenRouter's nested reasoning.effort.
+          reasoning_effort: body.reasoning_effort ?? body.reasoning?.effort,
           max_tokens: body.max_tokens,
           toolNames: (body.tools ?? []).map((t) => t.function?.name ?? "").filter(Boolean),
         });
